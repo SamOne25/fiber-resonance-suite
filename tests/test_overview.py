@@ -11,7 +11,7 @@ from frsuite.core.model import Quantity, Source
 from frsuite.core.settings import Settings
 from frsuite.gui_common.worker import pending_tasks
 
-TIMEOUT = 20000
+TIMEOUT = 120000  # ms; the Windows machines of GitHub are slow
 
 
 @pytest.fixture

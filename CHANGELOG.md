@@ -7,6 +7,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- The window hardly reacted when sweeps arrived faster than they could be drawn.
 - Removing files from the *Data* panel while they were selected failed with
   *IndexError: list index out of range*.
 - FreqScan view: the driver pulse (CH2) was rescaled per sweep to the photodiode range and

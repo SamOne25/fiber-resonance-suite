@@ -69,6 +69,7 @@ packages = ["src/frsuite"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+faulthandler_timeout = 300  # shows where a hanging test is waiting
 markers = [
     "gui: tests that need a Qt display",
     "hardware: tests that need real instruments (never run in CI)",

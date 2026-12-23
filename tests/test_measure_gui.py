@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,8 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 pytest.importorskip("pyqtgraph")
+
+from PySide6.QtCore import QTimer
 
 from frsuite.acquisition.events import EngineState, ErrorDecision, StepFailure
 from frsuite.acquisition.plan import FrequencyScanPlan, PlanError
@@ -23,7 +26,7 @@ from frsuite.apps.suite import main_window as mw_module
 from frsuite.apps.suite.main_window import MainWindow
 from frsuite.core.model import MeasurementMeta, MeasurementMode, MeasurementState
 from frsuite.core.settings import Settings
-from frsuite.gui_common.engine_bridge import GuiInteraction
+from frsuite.gui_common.engine_bridge import EventBridge, GuiInteraction
 from frsuite.gui_common.instrument_manager import ROLES
 from frsuite.gui_common.worker import pending_tasks
 from frsuite.io.files import open_measurement
@@ -31,7 +34,7 @@ from frsuite.io.journal import Journal
 
 pytestmark = pytest.mark.gui
 
-TIMEOUT = 20000
+TIMEOUT = 120000  # ms; the Windows machines of GitHub are slow
 
 
 class FakeAsker:
@@ -459,6 +462,54 @@ def test_gui_interaction_blocks_worker_until_answered(qtbot) -> None:  # type: i
     inter.closing = True
     assert inter.on_error(failure) is ErrorDecision.ABORT
     assert inter.save_on_stop(3) is True
+
+
+def test_events_do_not_block_the_gui(qtbot) -> None:  # type: ignore[no-untyped-def]
+    bridge = EventBridge()
+    seen: list[int] = []
+
+    def slow(ev: Any) -> None:
+        seen.append(ev)
+        time.sleep(0.005)
+
+    bridge.received.connect(slow)
+    stop = threading.Event()
+    sent: list[int] = []
+
+    def worker() -> None:
+        while not stop.is_set():
+            sent.append(len(sent))
+            bridge(sent[-1])  # type: ignore[arg-type]
+
+    ticks: list[int] = []
+    timer = QTimer()
+    timer.timeout.connect(lambda: ticks.append(len(seen)))
+    timer.start(10)
+    t = threading.Thread(target=worker)
+    t.start()
+    qtbot.waitUntil(lambda: len(ticks) >= 5, timeout=TIMEOUT)  # timers run between the events
+    assert len(sent) - len(seen) <= bridge.MAX_WAITING + 2
+    stop.set()
+    qtbot.waitUntil(lambda: not t.is_alive(), timeout=TIMEOUT)
+    bridge.flush()
+    assert seen == sent  # nothing lost, same order
+
+
+def test_events_arrive_before_a_later_question(qtbot) -> None:  # type: ignore[no-untyped-def]
+    bridge = EventBridge()
+    asker = FakeAsker()
+    inter = GuiInteraction(asker, bridge=bridge)
+    bridge.received.connect(lambda ev: asker.asked.append(f"event {ev}"))
+
+    def worker() -> None:
+        for i in range(3):
+            bridge(i)  # type: ignore[arg-type]
+        inter.save_on_stop(3)
+
+    t = threading.Thread(target=worker)
+    t.start()
+    qtbot.waitUntil(lambda: not t.is_alive(), timeout=TIMEOUT)
+    assert [a.split()[0] for a in asker.asked] == ["event", "event", "event", "save"]
 
 
 def test_notes_dialog_and_switch(qtbot, settings: Settings) -> None:  # type: ignore[no-untyped-def]

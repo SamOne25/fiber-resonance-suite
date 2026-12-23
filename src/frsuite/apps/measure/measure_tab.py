@@ -160,7 +160,7 @@ class MeasurementTab(QWidget):
         # engine plumbing
         self.bridge = EventBridge(self)
         self.asker = MeasureAsker(self, settings, open_console)
-        self.interaction = GuiInteraction(self.asker, self)
+        self.interaction = GuiInteraction(self.asker, self, self.bridge)
         self.engine: Engine | SequenceRunner | None = None
         self.plan: Plan | None = None
         self._start_worker: Callable[[], object] | None = None
@@ -473,6 +473,7 @@ class MeasurementTab(QWidget):
         if self.engine is None or not self.busy:
             return
         self.interaction.closing = True
+        self.bridge.closing = True
         self.interaction.cancel_pending()
         self.engine.stop()
         self.engine.wait(timeout_s)
