@@ -29,9 +29,10 @@ def beta_badge(feature: str) -> QLabel:
         feature: Key of :data:`~frsuite.core.project.BETA_FEATURES`.
     """
     info = BETA_FEATURES[feature]
-    label = QLabel("BETA")
+    label = QLabel(info.level)
+    background, color = ("#fff4df", "#8a5a00") if info.level == "BETA" else ("#fde4e1", "#a00000")
     label.setStyleSheet(
-        "background: #fff4df; color: #8a5a00; border: 1px solid #8a5a00; border-radius: 3px; "
+        f"background: {background}; color: {color}; border: 1px solid {color}; border-radius: 3px; "
         "padding: 0px 4px; font-weight: bold;"
     )
     label.setFixedHeight(20)
@@ -45,22 +46,31 @@ class ReportDialog(QDialog):
     Args:
         instruments: Connected instruments (labels and profile versions).
         error: Error message, if the dialog was opened from one.
+        text: Other text instead of the error report.
+        title: Title of the issue.
     """
 
     def __init__(
-        self, instruments: Iterable[str] = (), error: str = "", parent: QWidget | None = None
+        self,
+        instruments: Iterable[str] = (),
+        error: str = "",
+        parent: QWidget | None = None,
+        *,
+        text: str = "",
+        title: str = "",
     ) -> None:
         """Create the dialog."""
         super().__init__(parent)
-        self.setWindowTitle("Report a problem")
+        self.setWindowTitle(title or "Report a problem")
+        self.title = title
         intro = QLabel(
-            "Please describe the problem below. <b>Open on GitHub</b> opens your browser with "
+            "Please fill in the text below. <b>Open on GitHub</b> opens your browser with "
             "this text; nothing is sent before you submit it there (a GitHub account is "
             "needed). The log helps a lot: <i>Tools → Log → Save as ...</i>, then "
             "drag the file into the report. It can contain folder names and instrument addresses."
         )
         intro.setWordWrap(True)
-        self.text = QPlainTextEdit(report_text(instruments, error))
+        self.text = QPlainTextEdit(text or report_text(instruments, error))
         set_tip(self.text, "beta.report_text")
         link = QLabel(f'<a href="{ISSUES_URL}">{ISSUES_URL}</a>')
         link.setOpenExternalLinks(True)
@@ -87,4 +97,4 @@ class ReportDialog(QDialog):
 
     def open_browser(self) -> None:
         """Open a new issue with the text in the browser."""
-        QDesktopServices.openUrl(QUrl(new_issue_url(self.text.toPlainText())))
+        QDesktopServices.openUrl(QUrl(new_issue_url(self.text.toPlainText(), self.title)))

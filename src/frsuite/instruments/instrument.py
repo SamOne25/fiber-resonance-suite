@@ -16,6 +16,7 @@ Failures raise :class:`InstrumentError` with a ``kind``:
 ``parse_error``     the answer does not match the expected format
 ``verify_failed``   the read-back value differs from the requested value
 ``rejected``        the instrument reports an error after the command (``*ESR?``)
+``limit``           a limit set by the user would be exceeded (nothing was sent)
 =================== =========================================================================
 
 :meth:`Instrument.read_quantity` never raises for these: it returns a quantity with status
@@ -35,6 +36,8 @@ import numpy as np
 
 from frsuite.core.model import InstrumentInfo, Quantity, Source, Status
 from frsuite.core.units import UnitError, convert, normalize_unit
+from frsuite.instruments.errors import InstrumentError
+from frsuite.instruments.limits import GeneratorGuard
 from frsuite.instruments.profile import Action, DeviceProfile
 from frsuite.instruments.transport import Transport, TransportError, TransportTimeoutError
 
@@ -42,25 +45,6 @@ __all__ = ["Instrument", "InstrumentError", "LogCallback"]
 
 LogCallback = Callable[[str, str, str], None]
 """``log(level, source, message)``; levels: send, answer, info, warning, error."""
-
-
-class InstrumentError(RuntimeError):
-    """An action failed; ``kind`` says how (see module docstring)."""
-
-    def __init__(
-        self,
-        kind: str,
-        action: str,
-        message: str,
-        command: str | None = None,
-        actual: Quantity | None = None,
-    ) -> None:
-        """Create the error (``actual``: value in effect for ``verify_failed``)."""
-        self.kind = kind
-        self.action = action
-        self.command = command
-        self.actual = actual
-        super().__init__(f"{action}: {message}" + (f" (command: {command})" if command else ""))
 
 
 _ESR_ERRORS = {32: "command error", 16: "execution error", 8: "device error", 4: "query error"}
@@ -84,6 +68,7 @@ class Instrument:
         timing: Overrides of the profile timing (``command_delay_s``, ``readback_delay_s``).
         address: Address used to connect (stored in the metadata).
         simulated: True for simulated instruments (demo mode).
+        guard: Limits checked before every action (function generator only).
     """
 
     def __init__(
@@ -95,6 +80,7 @@ class Instrument:
         timing: dict[str, float] | None = None,
         address: str | None = None,
         simulated: bool = False,
+        guard: GeneratorGuard | None = None,
     ) -> None:
         """Create the instrument (no communication yet, see :meth:`connect`)."""
         self.profile = profile
@@ -108,6 +94,7 @@ class Instrument:
         }
         self.address = address
         self.simulated = simulated
+        self.guard = guard if profile.role == "generator" else None
         self.info = InstrumentInfo(
             role=profile.role,
             label=profile.label,
@@ -256,6 +243,9 @@ class Instrument:
         if "{channel}" in template:
             if not channel:
                 raise InstrumentError("invalid_value", name, "a channel is required")
+            name_format = str(self.profile.properties.get("channel_format", ""))
+            if name_format:  # e.g. "CHAN{n}" for instruments that do not write CH1
+                channel = name_format.replace("{n}", channel.removeprefix("CH"))
             template = template.replace("{channel}", channel)
         if act.value is None:
             return template
@@ -375,6 +365,12 @@ class Instrument:
         """
         act = self.action(name)
         command = self.format_command(name, value, unit, channel)
+        if self.guard is not None and act.write is not None:
+            try:
+                self.guard.check(self, name, value, unit)
+            except InstrumentError as exc:
+                self.log("error", str(exc))
+                raise
         timeout = act.timeout_ms
         try:
             if act.write is not None:

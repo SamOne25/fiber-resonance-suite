@@ -119,7 +119,8 @@ def run_profile(argv: Sequence[str]) -> int:
 
 def run_console(argv: Sequence[str]) -> int:
     """Run ``frsuite console``; returns the exit code."""
-    from frsuite.instruments import console, factory, profile, simulation
+    from frsuite.core.settings import Settings
+    from frsuite.instruments import console, factory, limits, profile, simulation
     from frsuite.instruments.instrument import InstrumentError
     from frsuite.instruments.transport import TransportError
 
@@ -130,9 +131,10 @@ def run_console(argv: Sequence[str]) -> int:
             print(f"  [{level}] {message}")
 
     lab = simulation.SimLab() if args.demo else None
+    guard = limits.GeneratorGuard(limits.GeneratorLimits.from_settings(Settings.load()))
     try:
         inst = factory.open_instrument(
-            args.profile, args.address, lab=lab, log=log, backend=args.backend
+            args.profile, args.address, lab=lab, log=log, backend=args.backend, guard=guard
         )
     except (profile.ProfileError, InstrumentError, TransportError, ValueError, OSError) as exc:
         print(f"cannot open the instrument: {exc}")

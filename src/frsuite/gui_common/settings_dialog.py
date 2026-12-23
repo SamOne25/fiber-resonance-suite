@@ -7,8 +7,11 @@ defaults". Values are only applied with OK/Apply.
 
 from __future__ import annotations
 
+import functools
+import math
 from typing import Any
 
+from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import (
     QAbstractButton,
     QCheckBox,
@@ -34,6 +37,7 @@ from PySide6.QtWidgets import (
 )
 
 from frsuite.core.settings import DEFINITIONS, SettingDef, Settings
+from frsuite.core.units import UnitError, convert, parse_number
 
 __all__ = ["SettingsDialog"]
 
@@ -83,6 +87,10 @@ def _editor(d: SettingDef, value: Any) -> QWidget:
         if d.unit:
             ds.setSuffix(f" {d.unit}")
         w = ds
+    elif d.kind == "optional":
+        edit = QLineEdit("" if value is None else f"{float(value):.12g}")
+        edit.setPlaceholderText("not used")
+        w = edit
     elif d.kind == "choice":
         combo = QComboBox()
         for val, label in d.choices:
@@ -115,12 +123,36 @@ def _read(d: SettingDef, w: QWidget) -> Any:
     if isinstance(w, _PathEdit):
         return w.edit.text()
     if isinstance(w, QLineEdit):
+        if d.kind == "optional":
+            return _optional(d, w.text())
         return w.text()
     raise TypeError(d.key)
 
 
+def _optional(d: SettingDef, text: str) -> float | None:
+    """Number of an optional field, ``None`` if it is empty."""
+    if not text.strip():
+        return None
+    parsed = parse_number(text)
+    value = parsed.value
+    if value is None or not math.isfinite(value) or value <= 0:
+        raise ValueError(f"{d.label}: '{text}' is not a positive number (empty = not used)")
+    if parsed.unit:
+        try:
+            value = convert(value, parsed.unit, d.unit)
+        except UnitError as exc:
+            raise ValueError(f"{d.label}: please enter the value in {d.unit}") from exc
+    return float(value)
+
+
 class SettingsDialog(QDialog):
-    """Dialog for all settings. Changes are written to ``settings`` on OK/Apply."""
+    """Dialog for all settings. Changes are written to ``settings`` on OK/Apply.
+
+    Signals:
+        applied: The settings were written.
+    """
+
+    applied = Signal()
 
     def __init__(self, settings: Settings, parent: QWidget | None = None, page: int = 0) -> None:
         """Create the dialog.
@@ -167,7 +199,8 @@ class SettingsDialog(QDialog):
                 lay.addWidget(box)
             w = _editor(d, self.settings.get(d.key))
             self.editors[d.key] = w
-            label = QLabel(d.label)
+            unit = f" [{d.unit}]" if d.kind == "optional" and d.unit else ""
+            label = QLabel(d.label + unit)
             label.setToolTip(d.help)
             groups[d.group].addRow(label, w)
         lay.addStretch(1)
@@ -244,7 +277,11 @@ class SettingsDialog(QDialog):
         """Validate and store the edited values; returns False if a value was refused."""
         errors = []
         for d in DEFINITIONS:
-            value = _read(d, self.editors[d.key])
+            try:
+                value = _read(d, self.editors[d.key])
+            except ValueError as exc:
+                errors.append(str(exc))
+                continue
             if d.kind == "bool" and d.warn_when_off and self.settings.get(d.key) and not value:
                 answer = QMessageBox.warning(
                     self,
@@ -266,7 +303,19 @@ class SettingsDialog(QDialog):
             QMessageBox.warning(self, "Settings", "\n".join(errors))
             return False
         self.settings.save()
+        self.applied.emit()
         return True
+
+    def show_setting(self, key: str) -> None:
+        """Scroll to a setting and put the cursor there."""
+        w = self.editors[key]
+        for i in range(self.tabs.count()):
+            area = self.tabs.widget(i)
+            if isinstance(area, QScrollArea) and area.isAncestorOf(w):
+                self.tabs.setCurrentIndex(i)
+                # after the layout of the opened dialog is done
+                QTimer.singleShot(0, area, functools.partial(area.ensureWidgetVisible, w, 0, 200))
+        w.setFocus()
 
     def accept(self) -> None:
         """Apply and close."""

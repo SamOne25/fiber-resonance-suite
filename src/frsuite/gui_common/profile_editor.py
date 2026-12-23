@@ -11,6 +11,7 @@ from __future__ import annotations
 from importlib import resources
 from pathlib import Path
 
+from PySide6.QtCore import Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QComboBox,
@@ -59,6 +60,9 @@ def check_profile_text(text: str, source: str = "<editor>") -> tuple[bool, str]:
 
 class ProfileEditor(QWidget):
     """Text editor for device profiles with validation."""
+
+    saved = Signal(str)
+    """Path of a saved, usable profile."""
 
     def __init__(self, own_profiles_dir: Path, parent: QWidget | None = None) -> None:
         """Create the editor.
@@ -156,3 +160,5 @@ class ProfileEditor(QWidget):
             p.write_text(self.editor.toPlainText(), encoding="utf-8")
             self.path = p
             self.title.setText(str(p))
+            if ok:
+                self.saved.emit(str(p))

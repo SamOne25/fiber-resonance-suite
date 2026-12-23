@@ -7,6 +7,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- The wavelength axis was wrong for an OSA that answers in another unit than nm; the unit of the
+  profile is now used.
 - The window hardly reacted when sweeps arrived faster than they could be drawn.
 - Removing files from the *Data* panel while they were selected failed with
   *IndexError: list index out of range*.
@@ -31,6 +33,22 @@ and the project uses [Semantic Versioning](https://semver.org/).
   for all sweeps, frequency from the `peaks` array; damaged files give a clear message.
 
 ### Added
+- **Generator limits** (all optional, empty by default): maximum frequency, duty cycle and mean
+  current are checked before every command; the peak current computed from supply voltage and
+  resistance gives a warning.
+- **New instrument (AI)** (beta): assistant that writes the request for an AI, checks the answer,
+  shows every command, tests the profile with the instrument and adds it to the setup.
+- Own device profiles can be chosen in the instrument list.
+- **Burst mode** of the generator (super beta: never tested on an instrument), off by default.
+- Instruments the program was not used with so far are marked BETA, with a prefilled feedback
+  text; list of common instruments in `docs/instruments.md`.
+- Profiles: `channel_format` for instruments with other channel names; placeholders in commands are
+  checked.
+- **Guided tour** through the window at the first start, with *Skip* and *Do not show again at the
+  start*; the button *Tour* and *Help → Guided tour* open it again (`gui_common.tour`,
+  `apps.suite.tour_pages`).
+- Optional button that opens a separate pulse simulation in a process of its own
+  (`gui_common.simulation_starter`); hidden unless its folder is set in the settings.
 - **FBG search** in the adaptive scan (beta): several passes with a shorter pulse each, *Whole
   period* from the fiber length, check of the coarse step, list of the peaks found with *Go to*.
 - Live spectrum: RBW and points for Δλ/RBW each *Auto* (read from the OSA) or *Manual*; the header

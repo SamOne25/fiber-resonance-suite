@@ -50,6 +50,7 @@ DOCUMENTS: tuple[tuple[str, str], ...] = (
     ("file_format.md", "File format"),
     ("metadata_schema.md", "Metadata schema"),
     ("device_profiles.md", "Device profiles"),
+    ("instruments.md", "Common instruments"),
     ("developer_guide.md", "Developer guide"),
     ("architecture.md", "Architecture"),
     ("decisions.md", "Design decisions"),

@@ -90,7 +90,8 @@ class SettingDef:
     Attributes:
         key: Dotted key, e.g. ``"export.decimal"``.
         label: Text in the settings dialog.
-        kind: ``bool``, ``int``, ``float``, ``str``, ``choice`` or ``path``.
+        kind: ``bool``, ``int``, ``float``, ``optional`` (number or ``None``), ``str``, ``choice``
+            or ``path``.
         default: Default value.
         level: ``basic`` or ``advanced``.
         group: Group (box) in the settings dialog.
@@ -125,7 +126,9 @@ class SettingDef:
             if isinstance(value, bool):
                 return value
             raise ValueError(f"{self.key}: expected true/false, got {value!r}")
-        if self.kind in ("int", "float"):
+        if self.kind == "optional" and value is None:
+            return None
+        if self.kind in ("int", "float", "optional"):
             if isinstance(value, bool) or not isinstance(value, int | float):
                 raise ValueError(f"{self.key}: expected a number, got {value!r}")
             v: float | int = int(value) if self.kind == "int" else float(value)
@@ -280,6 +283,94 @@ DEFINITIONS: tuple[SettingDef, ...] = (
         "bool",
         True,
         group="Export",
+    ),
+    SettingDef(
+        "limits.max_frequency_hz",
+        "Maximum frequency",
+        "optional",
+        None,
+        group="Generator limits (empty = no limit)",
+        minimum=0.0,
+        unit="Hz",
+        help="The program refuses every higher generator frequency.",
+    ),
+    SettingDef(
+        "limits.max_duty_percent",
+        "Maximum duty cycle",
+        "optional",
+        None,
+        group="Generator limits (empty = no limit)",
+        minimum=0.0,
+        unit="%",
+        help="Frequency times pulse width. Refused before anything is sent.",
+    ),
+    SettingDef(
+        "limits.max_mean_current_ma",
+        "Maximum mean current",
+        "optional",
+        None,
+        group="Generator limits (empty = no limit)",
+        minimum=0.0,
+        unit="mA",
+        help="Peak current times duty cycle; needs supply voltage and series resistance.",
+    ),
+    SettingDef(
+        "limits.max_peak_current_ma",
+        "Warn above peak current",
+        "optional",
+        None,
+        group="Generator limits (empty = no limit)",
+        minimum=0.0,
+        unit="mA",
+        help="Warning only: the generator does not set the peak current.",
+    ),
+    SettingDef(
+        "limits.supply_voltage_v",
+        "Supply voltage",
+        "optional",
+        None,
+        group="Generator limits (empty = no limit)",
+        minimum=0.0,
+        unit="V",
+        help="For the computed current. A voltage entered for the measurement is used instead.",
+    ),
+    SettingDef(
+        "limits.series_resistance_ohm",
+        "Series resistance",
+        "optional",
+        None,
+        group="Generator limits (empty = no limit)",
+        minimum=0.0,
+        unit="ohm",
+        help="Resistance that limits the current through the light source.",
+    ),
+    SettingDef(
+        "limits.voltage_drop_v",
+        "Voltage drop",
+        "optional",
+        None,
+        group="Generator limits (empty = no limit)",
+        minimum=0.0,
+        unit="V",
+        help="Voltage lost at the light source and the driver. Empty = 0 (highest current).",
+    ),
+    SettingDef(
+        "simulation.folder",
+        "Program folder",
+        "path",
+        "",
+        group="Pulse simulation (separate program)",
+        help="Folder that contains the package 'pulssim'. The button 'Pulse simulation' only "
+        "appears when a folder is set. The simulation is not part of this program.",
+    ),
+    SettingDef(
+        "simulation.environment",
+        "Python environment",
+        "path",
+        "",
+        group="Pulse simulation (separate program)",
+        help="Folder of the environment the simulation is installed in, for example a conda "
+        "environment. Empty = the environment of this program.",
     ),
     # ---------------------------------------------------------------- advanced
     SettingDef(

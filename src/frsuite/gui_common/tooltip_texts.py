@@ -126,6 +126,18 @@ Before the start the plan is checked against the ranges of the device profiles.
         "not accept one, a message names it and the others are still sent. " + _KEEP,
     ),
     "settings.clear": Tip("Empty all fields (= keep the instrument values)", _KEEP),
+    "settings.burst": Tip(
+        "Send groups of pulses instead of a continuous pulse train (untested)",
+        """
+The generator sends *Pulses per burst* pulses at the set frequency, waits, and starts again after
+the *Burst period* (internal trigger). All measurements then run as usual with these bursts.
+
+- **(keep)** sends nothing. Choose **off** to end the burst mode.
+- The pulses must fit into the burst period: N / f < period. This is checked before the start.
+- The spectrum is averaged over bursts and pauses, so the levels get lower.
+- The generator limits stay those of the pulse train without pauses.
+""",
+    ),
     "settings.supply": Tip(
         "Voltage of the manual power supply, stored with the measurement",
         "Entered by hand; it is not sent anywhere. It is stored in the metadata of every "
@@ -817,6 +829,35 @@ R² and the number of points are shown and exported.
         "(stored with every measurement; a warning appears if the answer does not match the "
         "profile).",
     ),
+    "inst.new": Tip(
+        "Add an instrument the program does not know yet, with the help of an AI",
+        "The assistant writes a request with questions and a template. An AI fills it in from the "
+        "programming manual; the answer is checked, shown command by command and tested.",
+    ),
+    "wizard.role": Tip("What the instrument is used for"),
+    "wizard.name": Tip("Written into the request, so that the AI looks for the right manual"),
+    "wizard.copy": Tip(
+        "Copy the request to the clipboard",
+        "Paste it into an AI assistant and attach the programming manual. The program has no "
+        "connection to an AI and sends nothing itself.",
+    ),
+    "wizard.save_request": Tip("Save the request as a text file"),
+    "wizard.paste": Tip("Insert the answer from the clipboard"),
+    "wizard.open": Tip("Read the answer from a file (YAML or text)"),
+    "wizard.copy_problems": Tip("Copy the problems as a new message for the AI"),
+    "wizard.seen": Tip("Needed to go on: only you can compare the commands with the manual"),
+    "wizard.writes": Tip(
+        "Test the set commands with the values the instrument has now",
+        "The present value is read, sent again and read back. The settings therefore stay the "
+        "same, as long as the commands of the profile are right.",
+    ),
+    "wizard.start": Tip("Shows what will be sent and asks before the first command"),
+    "wizard.stop": Tip("Stop after the command that is running"),
+    "wizard.copy_result": Tip("Copy failed and working actions as a new message for the AI"),
+    "wizard.use": Tip("Choose the profile and the address in the list of instruments"),
+    "wizard.share": Tip(
+        "Opens a prefilled feedback text; nothing is sent before you submit it on GitHub"
+    ),
     "inst.connect_all": Tip("Connect all instruments"),
     "inst.disconnect_all": Tip("Disconnect all instruments"),
     "inst.unit_role": Tip("Instrument whose units are listed"),
@@ -860,6 +901,24 @@ R² and the number of points are shown and exported.
     "control.scope_stop": Tip("Stop the acquisition; the scope keeps the last trace"),
     "control.scope_single": Tip("Acquire once at the next trigger, then stop"),
     "control.scope_force": Tip("Acquire now without waiting for the trigger"),
+    "control.limits": Tip(
+        "Limits of the generator; change them in the settings (empty = no limit)",
+        """
+**Maximum frequency**, **duty cycle** (f · τ) and **mean current** are checked before every command:
+in measurements, sequences, the search, this panel and console actions. A command above a limit is
+not sent.
+
+The **peak current** (U − U_drop) / R comes from the supply voltage, not from the generator. The
+program only computes it and warns.
+
+Raw commands in the SCPI console are sent as they are; the values are read back afterwards.
+""",
+    ),
+    "control.feedback": Tip(
+        "Report how the program works with this instrument",
+        "Opens a prefilled text. With your feedback and the profile the instrument can be added to "
+        "the list. Nothing is sent before you submit it on GitHub.",
+    ),
     "control.gen_on": Tip("Switch the output of the function generator on"),
     "control.gen_off": Tip("Switch the output of the function generator off"),
     # ================================================================== sequence
@@ -916,7 +975,18 @@ after a single measurement.
     ),
     "beta.report_copy": Tip("Copy the text, e.g. to send it another way"),
     "beta.report_open": Tip("Open a new report with this text on GitHub; you submit it there"),
+    # ================================================================== tools
+    "tools.simulation": Tip(
+        "Open the pulse simulation in its own window",
+        "The simulation is a separate program that runs in its own process and Python environment. "
+        "Its folder is set under *Settings → Pulse simulation*.",
+    ),
     # ================================================================== help
+    "help.tour": Tip(
+        "Short tour through the window: what is where",
+        "The tour opens by itself at the first start. It only shows the parts of the window: "
+        "nothing is sent to an instrument, and afterwards the tabs and panels are as before.",
+    ),
     "help.search": Tip("Search all help topics (every word must occur)"),
 }
 """Tooltip key → texts."""

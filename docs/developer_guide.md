@@ -73,7 +73,7 @@ display.
 | `analysis` | peak, line shapes, spectrum evaluation, pulses, resonator, frequency scan, series, classification; every function returns a `ProcessingLog` |
 | `instruments` | profiles (YAML + JSON schema), transports (VISA, simulation), procedures, console |
 | `acquisition` | measurement plans, engine (worker thread), events and `Interaction`, journal store, recovery |
-| `gui_common` | shared Qt widgets: docking, settings dialog, hints, tooltips, help panel, notifications, log, instrument manager, console, profile editor, data panel, plots, figure export |
+| `gui_common` | shared Qt widgets: docking, settings dialog, hints, guided tour, tooltips, help panel, notifications, log, instrument manager, console, profile editor, data panel, plots, figure export |
 | `apps` | `measure` (measurement tab and panels), `analyze` (analysis tab and views), `suite` (main window, start-up) |
 
 ## Conventions

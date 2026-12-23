@@ -313,7 +313,15 @@ def test_report_dialog(qtbot: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     assert "boom" in dlg.text.toPlainText()
     dlg.open_browser()
     assert "/issues/new?body=" in opened[0]
-    assert set(BETA_FEATURES) == {"control_panel", "scope_control", "adaptive_scan", "sequence"}
+    assert set(BETA_FEATURES) == {
+        "control_panel",
+        "scope_control",
+        "adaptive_scan",
+        "sequence",
+        "other_instrument",
+        "profile_wizard",
+        "burst",
+    }
 
 
 def test_traceback_in_a_report_has_no_folders() -> None:

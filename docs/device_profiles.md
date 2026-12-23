@@ -19,6 +19,9 @@ The files are in `src/frsuite/instruments/profiles/`, the schema in
 
 ## Workflow for a new instrument
 
+The easiest way is *Tools → New instrument with AI ...*, which leads through the steps below (see
+the [user guide](user_guide.md#new-instrument-with-the-help-of-an-ai)). By hand:
+
 1. Copy the template below (or a shipped profile of the same role) and fill in the commands
    from the programming manual — or let an AI do it with the [prompt below](#generating-a-profile-with-an-ai).
 2. Check it: `frsuite profile check my_osa.yaml`. The output lists every problem with its
@@ -28,7 +31,8 @@ The files are in `src/frsuite/instruments/profiles/`, the schema in
    `frsuite console --profile my_osa.yaml --address 192.168.1.30`, then for example
    `!set_span 2 nm`, `!get_span`, `!read_trace`. Read-back values that differ by a factor
    1000 indicate a unit mismatch (the console says so).
-4. Use the profile in the program (the instrument manager of the GUI follows in stage 5).
+4. Save it in the `profiles` folder of the configuration (*Tools → Profile editor → Save as ...*);
+   it then appears in the instrument list.
 
 ## Roles and actions
 
@@ -40,7 +44,7 @@ metadata. Settings use the pair `set_<name>` / `get_<name>`; a `set_` action wit
 | Role | Required actions | Optional actions |
 |---|---|---|
 | `osa` | identify, set_center_wavelength, set_span, set_resolution, set_sampling_points, start_single_sweep, wait_complete, read_axis, read_trace | clear_status, get_center_wavelength, get_span, get_resolution, set/get_video_bandwidth, get_sampling_points, set/get_reference_level, set/get_level_offset, set/get_smoothing, start_repeat_sweep, stop_sweep, read_error, read_event_status |
-| `generator` | identify, set_frequency, get_frequency | set/get_pulse_width, set/get_amplitude, set/get_offset, set/get_output, read_error, read_event_status |
+| `generator` | identify, set_frequency, get_frequency | set/get_pulse_width, set/get_amplitude, set/get_offset, set/get_output, burst mode (prepare_burst, set/get_burst, set/get_burst_cycles, set/get_burst_period), read_error, read_event_status |
 | `scope` | identify, select_channel, read_curve, read_y_multiplier, read_y_zero, read_y_offset, read_x_increment | read_record_length, set_data_start, set_data_stop, read_x_zero, read_time_scale, read_channel_scale, read_trigger_level, stop_acquisition, start_acquisition, control actions (see below), read_error, read_event_status |
 | `manual` | – | – (uses `manual_parameters`) |
 
@@ -113,6 +117,11 @@ actions:
     query: "CNT?"
     returns: {type: float, unit: nm}
 ```
+
+Property `channel_format`: how the instrument writes a channel in commands with `{channel}`, e.g.
+`properties: {channel_format: "CHAN{n}"}` for `CHAN1`. Without it `CH1` … `CH4` are used.
+
+`read_axis`: give `start` and `stop` their unit (`{name: start, unit: m}`), the program converts to nm.
 
 ### Action fields
 
@@ -207,7 +216,9 @@ Rules:
        set_level_offset, get_level_offset, set_smoothing, get_smoothing, start_repeat_sweep,
        stop_sweep, read_error, read_event_status
   generator: set_pulse_width, get_pulse_width, set_amplitude, get_amplitude, set_offset,
-       get_offset, set_output, get_output, read_error, read_event_status
+       get_offset, set_output, get_output, prepare_burst, set_burst, get_burst,
+       set_burst_cycles, get_burst_cycles, set_burst_period, get_burst_period, read_error,
+       read_event_status
   scope: read_record_length, set_data_start, set_data_stop, read_x_zero, read_time_scale,
        read_channel_scale, read_trigger_level, stop_acquisition, start_acquisition,
        run_continuous, run_single, force_trigger, get_acquisition_state, set_/get_ pairs for

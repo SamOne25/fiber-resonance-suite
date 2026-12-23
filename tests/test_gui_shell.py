@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +25,7 @@ from frsuite.gui_common.data_panel import result_rows
 from frsuite.gui_common.notifications import NotificationBar
 from frsuite.gui_common.profile_editor import check_profile_text
 from frsuite.gui_common.settings_dialog import SettingsDialog
+from frsuite.gui_common.simulation_starter import find_python
 from frsuite.io.export_csv import export_raw
 
 from synthetic import legacy_sweep_meta, scope_trace, spectrum
@@ -239,3 +241,51 @@ def test_interrupted_measurement_notification(
 ) -> None:
     settings.set("general.data_dir", str(tmp_path / "none"))
     assert window.check_interrupted() == 0
+
+
+def _fake_simulation(folder: Path, code: str) -> Path:
+    (folder / "pulssim").mkdir(parents=True)
+    (folder / "pulssim" / "__init__.py").write_text("", encoding="utf-8")
+    (folder / "pulssim" / "__main__.py").write_text(code, encoding="utf-8")
+    return folder
+
+
+def test_simulation_button_only_with_a_folder(
+    window: MainWindow, settings: Settings, tmp_path: Path
+) -> None:
+    assert window.simulation_button.isHidden()
+    assert not window.simulation_action.isVisible()
+    settings.set("simulation.folder", str(tmp_path))
+    window._show_simulation_button()
+    assert not window.simulation_button.isHidden()
+    assert window.simulation_action.isVisible()
+    window.open_simulation()  # nothing there
+    assert "No pulse simulation" in window.notifications.messages()[0][1]
+
+
+def test_simulation_runs_in_its_own_process(
+    window: MainWindow,
+    settings: Settings,
+    tmp_path: Path,
+    qtbot,  # type: ignore[no-untyped-def]
+) -> None:
+    code = "from pathlib import Path\nPath('started').write_text('yes')\n"
+    folder = _fake_simulation(tmp_path / "good", code)
+    settings.set("simulation.folder", str(folder))
+    window.open_simulation()
+    qtbot.waitUntil(lambda: not window.simulation.running, timeout=10000)
+    assert (folder / "started").exists()
+    assert window.notifications.messages() == []
+
+    folder = _fake_simulation(tmp_path / "bad", "import package_that_is_missing\n")
+    settings.set("simulation.folder", str(folder))
+    window.open_simulation()
+    qtbot.waitUntil(lambda: bool(window.notifications.messages()), timeout=10000)
+    assert "package_that_is_missing" in window.notifications.messages()[0][1]
+
+
+def test_python_of_an_environment(tmp_path: Path) -> None:
+    assert find_python("") == Path(sys.executable)
+    assert find_python(str(tmp_path)) is None
+    (tmp_path / "python.exe").write_text("", encoding="utf-8")
+    assert find_python(str(tmp_path)) == tmp_path / "python.exe"

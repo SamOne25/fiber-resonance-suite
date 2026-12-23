@@ -16,13 +16,16 @@ import logging
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
+from PySide6.QtCore import QByteArray, QTimer
+from PySide6.QtGui import QAction, QCloseEvent, QKeySequence, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
+    QHBoxLayout,
     QInputDialog,
     QMainWindow,
     QMenu,
     QMessageBox,
+    QPushButton,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -34,8 +37,9 @@ from frsuite.apps.analyze.file_browser import FileBrowser
 from frsuite.apps.analyze.params_panel import ParamsPanel
 from frsuite.apps.measure.measure_tab import MeasurementTab
 from frsuite.apps.suite.overview import OverviewTab
+from frsuite.apps.suite.tour_pages import tour_pages
 from frsuite.core.favorites import FavoriteStore
-from frsuite.core.project import BETA_NOTICE, REPOSITORY_URL
+from frsuite.core.project import BETA_NOTICE, REPOSITORY_URL, device_feedback_text
 from frsuite.core.settings import Settings, config_dir
 from frsuite.gui_common.beta import ReportDialog
 from frsuite.gui_common.console_panel import ConsolePanel
@@ -47,13 +51,21 @@ from frsuite.gui_common.instrument_manager import ROLES, InstrumentManager, Inst
 from frsuite.gui_common.logs import LogPanel
 from frsuite.gui_common.notifications import NotificationBar
 from frsuite.gui_common.profile_editor import ProfileEditor
+from frsuite.gui_common.profile_wizard import ProfileWizard
 from frsuite.gui_common.settings_dialog import SettingsDialog
+from frsuite.gui_common.simulation_starter import SimulationStarter
 from frsuite.gui_common.theme import apply_theme
-from frsuite.gui_common.tooltips import install_tooltips
+from frsuite.gui_common.tooltips import install_tooltips, set_tip
+from frsuite.gui_common.tour import Tour
+from frsuite.instruments.limits import GeneratorLimits
+from frsuite.instruments.profile import used_before
 
 __all__ = ["MainWindow"]
 
 log = logging.getLogger(__name__)
+
+TOUR_HINT = "startup.tour"
+"""Id of the tour among the hidden hints (Settings → Hints shows it again)."""
 
 DEMO_SPEED = 0.2
 """Simulated sweep time factor in the GUI demo (1 = as slow as the real OSA)."""
@@ -90,7 +102,7 @@ class MainWindow(QMainWindow):
         demo: Start with all instruments in demo mode.
         only: Show only the part of ``app_name`` (``measure``: all tabs but the analysis,
             ``analyze``: analysis); ``False`` keeps all tabs and only chooses the first one.
-        show_startup_hints: Show the start-up hints (off in tests).
+        show_startup_hints: Show the start-up hints and the tour (off in tests).
     """
 
     def __init__(
@@ -105,6 +117,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.settings = settings
         self.app_name = app_name
+        self._feedback_asked: set[str] = set()
         self.setWindowTitle(
             TITLES.get(app_name, "Fiber Resonance Suite") + (" (demo mode)" if demo else "")
         )
@@ -114,6 +127,7 @@ class MainWindow(QMainWindow):
         # shared objects
         self.instruments = InstrumentManager(cfg / "instruments.json", self)
         self.instruments.lab.speed = DEMO_SPEED
+        self.instruments.set_limits(GeneratorLimits.from_settings(settings))
         if demo:
             for rc in self.instruments.roles.values():
                 rc.demo = True
@@ -142,6 +156,19 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.measure, "Measurement")
         self.tabs.addTab(self.measure.instrument_control, "Instrument control")
         self.tabs.addTab(self.analysis, "Analysis")
+        self.simulation = SimulationStarter(cfg / "logs" / "pulse_simulation.log", self)
+        self.simulation_button = QPushButton("Pulse simulation")
+        set_tip(self.simulation_button, "tools.simulation")
+        self.simulation_button.clicked.connect(self.open_simulation)
+        self.tour_button = QPushButton("Tour")
+        set_tip(self.tour_button, "help.tour")
+        self.tour_button.clicked.connect(self.start_tour)
+        corner = QWidget()
+        row = QHBoxLayout(corner)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.simulation_button)
+        row.addWidget(self.tour_button)
+        self.tabs.setCornerWidget(corner)
         if app_name == "analyze":
             self.tabs.setCurrentWidget(self.analysis)
         elif app_name == "measure":
@@ -205,6 +232,7 @@ class MainWindow(QMainWindow):
             _app(), lambda: bool(self.settings.get("help.extended_tooltips")), self
         )
         self._build_menus()
+        self._show_simulation_button()
         self.statusBar().showMessage(
             f"Fiber Resonance Suite {__version__}" + ("  |  demo mode" if demo else "")
         )
@@ -212,9 +240,18 @@ class MainWindow(QMainWindow):
         for w in settings.warnings + self.favorites.warnings:
             self.notifications.notify(w, "warning")
         self.measure.message.connect(lambda level, text: self.notifications.notify(text, level))
+        self.simulation.failed.connect(self._simulation_failed)
         self.measure.command_failed.connect(self._command_failed)
         self.measure.instrument_control.generator_read.connect(self.overview.show_generator)
         self.instruments.connection_failed.connect(self._connection_failed)
+        self.instruments.warning.connect(lambda text: self.notifications.notify(text, "warning"))
+        self.instruments.changed.connect(self._check_new_instrument)
+        self.instrument_panel.new_requested.connect(self.new_instrument)
+        self.profile_editor.saved.connect(self._profile_saved)
+        self.measure.instrument_control.limits_requested.connect(
+            lambda: self.open_settings(0, "limits.max_frequency_hz")
+        )
+        self.measure.instrument_control.feedback_requested.connect(self.instrument_feedback)
         self.measure.finished.connect(self._measurement_finished)
         self.measure.area_requested.connect(self._show_area)
         self.measure.scope.saved.connect(lambda path: self.data_panel.open_paths([path]))
@@ -222,6 +259,9 @@ class MainWindow(QMainWindow):
         self.analysis.help_requested.connect(self.show_help)
         self.file_browser.open_requested.connect(self._open_from_browser)
         self.tabs.currentChanged.connect(self._tab_changed)
+        self.tour: Tour | None = None
+        self._before_tour: tuple[QByteArray, int, int] | None = None
+        self._tour_at_show = show_startup_hints and not settings.hint_hidden(TOUR_HINT)
         if show_startup_hints:
             self._startup_checks()
         log.info(
@@ -291,9 +331,11 @@ class MainWindow(QMainWindow):
 
         m_tools = mb.addMenu("&Tools")
         self._action(m_tools, "&Instruments ...", lambda: self.docks.show("instruments"))
+        self._action(m_tools, "&New instrument with AI ...", self.new_instrument)
         self._action(m_tools, "SCPI &console", lambda: self.docks.show("console"))
         self._action(m_tools, "&Profile editor", lambda: self.docks.show("profiles"))
         self._action(m_tools, "&Log", lambda: self.docks.show("log"))
+        self.simulation_action = self._action(m_tools, "Pulse &simulation", self.open_simulation)
 
         m_set = mb.addMenu("&Settings")
         self._action(
@@ -309,9 +351,11 @@ class MainWindow(QMainWindow):
         self._action(m_help, "&Help for this view", self.context_help).setShortcut(
             QKeySequence(QKeySequence.StandardKey.HelpContents)
         )
+        self._action(m_help, "Guided &tour", self.start_tour)
         self._action(m_help, "&User guide", lambda: self.show_help("user_guide.md"))
         self._action(m_help, "&Calculations", lambda: self.show_help("calculations.md"))
         self._action(m_help, "&Device profiles", lambda: self.show_help("device_profiles.md"))
+        self._action(m_help, "Common &instruments", lambda: self.show_help("instruments.md"))
         self._action(m_help, "D&eveloper guide", lambda: self.show_help("developer_guide.md"))
         m_help.addSeparator()
         self.tips_action = QAction("&Extended tooltips", self, checkable=True)
@@ -357,13 +401,39 @@ class MainWindow(QMainWindow):
         self._fill_layout_menus()
 
     # ------------------------------------------------------------------ actions
-    def open_settings(self, page: int = 0) -> None:
-        """Open the settings dialog on a page (0 settings, 1 advanced, 2 hints)."""
+    def open_settings(self, page: int = 0, key: str = "") -> None:
+        """Open the settings dialog on a page (0 settings, 1 advanced, 2 hints) or at a setting."""
         dlg = SettingsDialog(self.settings, self, page)
+        dlg.applied.connect(
+            lambda: self.instruments.set_limits(GeneratorLimits.from_settings(self.settings))
+        )
+        if key:
+            dlg.show_setting(key)
         if dlg.exec():
+            self._show_simulation_button()
             apply_theme(_app(), str(self.settings.get("general.theme")))
             self.perf_action.setChecked(bool(self.settings.get("general.performance_mode")))
             self.tips_action.setChecked(bool(self.settings.get("help.extended_tooltips")))
+
+    def _show_simulation_button(self) -> None:
+        """The simulation is a separate program: only shown if its folder is set."""
+        there = bool(str(self.settings.get("simulation.folder")).strip())
+        self.simulation_button.setVisible(there)
+        self.simulation_action.setVisible(there)
+
+    def open_simulation(self) -> None:
+        """Start the pulse simulation in a process of its own."""
+        if self.simulation.running:
+            self.statusBar().showMessage("The pulse simulation is already open", 5000)
+            return
+        folder = str(self.settings.get("simulation.folder"))
+        if self.simulation.start(folder, str(self.settings.get("simulation.environment"))):
+            self.statusBar().showMessage("The pulse simulation is starting ...", 8000)
+
+    def _simulation_failed(self, text: str) -> None:
+        self.notifications.notify(
+            text, "error", ("Open settings", functools.partial(self.open_settings, 0))
+        )
 
     def show_help(self, doc: str, anchor: str = "", after: str = "") -> bool:
         """Show the help panel with a document (and heading); returns True if found."""
@@ -414,6 +484,47 @@ class MainWindow(QMainWindow):
         ]
         ReportDialog(instruments, error, self).exec()
 
+    # ------------------------------------------------------------------ other instruments
+    def new_instrument(self) -> ProfileWizard:
+        """Open the assistant for a new device profile."""
+        wizard = ProfileWizard(
+            self.instruments, self.profile_editor.own_dir, lambda: self.measure.busy, self
+        )
+        wizard.feedback_requested.connect(self._device_feedback)
+        wizard.show()
+        return wizard
+
+    def _profile_saved(self, path: str) -> None:
+        try:
+            self.instruments.add_profile_file(Path(path))
+        except (OSError, ValueError) as exc:
+            self.notifications.notify(f"The profile cannot be used: {exc}", "warning")
+
+    def _check_new_instrument(self, role: str) -> None:
+        """Ask once for feedback about an instrument the program was not used with yet."""
+        inst = self.instruments.connected().get(role)
+        if inst is None or inst.profile.id in self._feedback_asked:
+            return
+        if used_before(inst.profile, inst.info.idn_raw or ""):
+            return
+        self._feedback_asked.add(inst.profile.id)
+        self.notifications.notify(
+            f"{inst.profile.label}: this program was not used with this instrument so far (BETA). "
+            "Compare the values with the instrument, and please tell us whether it works.",
+            "info",
+            ("Give feedback", functools.partial(self.instrument_feedback, role)),
+        )
+
+    def instrument_feedback(self, role: str) -> None:
+        """Feedback dialog for the connected instrument of a role."""
+        inst = self.instruments.connected().get(role)
+        if inst is not None:
+            self._device_feedback(inst.profile.label, inst.profile.id)
+
+    def _device_feedback(self, label: str, profile_id: str) -> None:
+        text = device_feedback_text(label, profile_id)
+        ReportDialog(parent=self, text=text, title=f"Instrument feedback: {label}").exec()
+
     def _startup_checks(self) -> None:
         """Start-up hints (beta status, units B3) and interrupted measurements (D3)."""
         show_hint(
@@ -429,6 +540,49 @@ class MainWindow(QMainWindow):
             extra_button=("Open instrument settings", lambda: self.docks.show("instruments")),
         )
         self.check_interrupted()
+
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 - Qt API
+        """Open the tour at the first start (the start-up hints were answered before)."""
+        super().showEvent(event)
+        if self._tour_at_show:
+            self._tour_at_show = False
+            QTimer.singleShot(300, self.start_tour)
+
+    def start_tour(self) -> None:
+        """Guide through the parts of the window (Help → Guided tour)."""
+        if self.tour is not None or not self.isVisible():
+            return
+        if self.measure.busy:  # the tour would cover the Stop button
+            self.statusBar().showMessage("The tour can be opened after the measurement", 5000)
+            return
+        self._before_tour = (
+            self.saveState(),
+            self.tabs.currentIndex(),
+            self.analysis.tabs.currentIndex(),
+        )
+        self.tour = Tour(self, tour_pages(self))
+        self.tour.closed.connect(self._tour_closed)
+
+    def _tour_closed(self, again: bool) -> None:
+        """Remember the choice and go back to the tabs and panels from before the tour."""
+        self._leave_tour()
+        if again:
+            self.settings.show_hint_again(TOUR_HINT)
+        else:
+            self.settings.hide_hint(TOUR_HINT, "Guided tour")
+        try:
+            self.settings.save()
+        except OSError as exc:
+            log.warning("Settings cannot be saved: %s", exc)
+
+    def _leave_tour(self) -> None:
+        self.tour = None
+        if self._before_tour is not None:
+            state, tab, view = self._before_tour
+            self._before_tour = None
+            self.tabs.setCurrentIndex(tab)
+            self.analysis.tabs.setCurrentIndex(view)
+            self.restoreState(state)
 
     def check_interrupted(self) -> int:
         """Notify about interrupted measurements in the data folder; returns their number."""
@@ -555,6 +709,7 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
             self.measure.stop_and_wait()
+        self._leave_tour()  # the panels it opened are not saved
         self.measure.save_state()
         try:
             self.docks.save_last()

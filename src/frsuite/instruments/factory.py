@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from frsuite.instruments.instrument import Instrument, LogCallback
+from frsuite.instruments.limits import GeneratorGuard
 from frsuite.instruments.profile import DeviceProfile, load_profile
 from frsuite.instruments.simulation import SimGenerator, SimLab, SimOSA, SimScope
 from frsuite.instruments.transport import (
@@ -45,6 +46,7 @@ def open_instrument(
     timing: dict[str, float] | None = None,
     backend: str = "",
     connect: bool = True,
+    guard: GeneratorGuard | None = None,
 ) -> Instrument:
     """Open an instrument.
 
@@ -56,6 +58,7 @@ def open_instrument(
         timing: Timing overrides from the settings.
         backend: PyVISA backend (``""`` = default, ``"@py"`` = pyvisa-py).
         connect: Send the init commands and read ``*IDN?`` right away.
+        guard: Limits of the function generator (ignored for other roles).
 
     Raises:
         ValueError: Real instrument without address.
@@ -81,7 +84,15 @@ def open_instrument(
             write_termination=conn.get("write_termination"),
             backend=backend,
         )
-    inst = Instrument(prof, transport, log=log, timing=timing, address=address, simulated=simulated)
+    inst = Instrument(
+        prof,
+        transport,
+        log=log,
+        timing=timing,
+        address=address,
+        simulated=simulated,
+        guard=guard,
+    )
     if connect:
         inst.connect()
     return inst

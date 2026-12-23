@@ -56,6 +56,7 @@ from frsuite.core.model import (
 )
 from frsuite.instruments.instrument import Instrument, InstrumentError
 from frsuite.instruments.procedures import (
+    BURST_SETTINGS,
     OSA_SETTINGS,
     apply_settings,
     osa_sweep,
@@ -78,7 +79,10 @@ __all__ = [
 log = logging.getLogger(__name__)
 
 GENERATOR_SETTINGS = ("frequency", "pulse_width", "amplitude", "offset", "output")
-_ORDER = {"osa": OSA_SETTINGS, "generator": GENERATOR_SETTINGS}
+_ORDER = {
+    "osa": OSA_SETTINGS,
+    "generator": (*GENERATOR_SETTINGS[:-1], *BURST_SETTINGS, "output"),
+}
 
 
 @dataclass
@@ -236,6 +240,7 @@ class Engine:
         self.result: Finished | None = None
         self.store: Store | None = None
         self._busy = ""
+        self._limits_checked = False
 
     # ------------------------------------------------------------------ control
     @property
@@ -341,6 +346,7 @@ class Engine:
         """
         self._stop.clear()
         self._pause.clear()
+        self._limits_checked = False
         self.result = None
         done: set[int] = set()
         previous: SweepRecord | None = None
@@ -584,7 +590,13 @@ class Engine:
     def _read_initial_settings(self) -> Settings:
         current: Settings = {"osa": read_settings(self.instruments.osa, OSA_SETTINGS)}
         if self.instruments.generator is not None:
-            current["generator"] = read_settings(self.instruments.generator, GENERATOR_SETTINGS)
+            gen = self.instruments.generator
+            current["generator"] = read_settings(gen, GENERATOR_SETTINGS)
+            if gen.has("get_burst"):
+                state = gen.read_quantity("get_burst")
+                current["generator"]["burst"] = state
+                if state.ok and state.value:
+                    current["generator"] |= read_settings(gen, ("burst_cycles", "burst_period"))
         return current
 
     def _run_step(
@@ -609,6 +621,11 @@ class Engine:
             result = apply_settings(inst, _ordered(role, values))
             current.setdefault(role, {}).update(result)
             freq_changed |= role == "generator" and "frequency" in values
+        gen = self.instruments.generator
+        if gen is not None and gen.guard is not None and not self._limits_checked:
+            self._busy = gen.profile.label
+            gen.guard.check_running(gen)  # values the plan does not set
+            self._limits_checked = True
         if freq_changed and cfg.settle_after_frequency_s > 0:
             self._wait(cfg.settle_after_frequency_s)
         self._ask_manual(step, manual)
@@ -641,9 +658,16 @@ class Engine:
 
     def _ask_manual(self, step: Step, manual: dict[str, float | None]) -> None:
         hook = self.instruments.manual_hook
+        gen = self.instruments.generator
         for key, value in step.manual.items():
             label, unit = self.instruments.manual_parameter(key)
+            supply = gen is not None and gen.guard is not None and key == "supply_voltage"
             if value is not None:
+                if supply:
+                    assert gen is not None
+                    assert gen.guard is not None
+                    self._busy = gen.profile.label
+                    gen.guard.check_supply(gen, float(value))
                 if not self.interaction.set_manual(key, label, float(value), unit):
                     raise _AbortError(
                         MeasurementState.ABORTED, "stopped by the user", ask_save=True
@@ -658,6 +682,12 @@ class Engine:
             current = manual.get(key)
             if hook is not None and current is not None:
                 hook(key, current)
+            if supply and current is not None:
+                assert gen is not None
+                assert gen.guard is not None
+                gen.guard.supply_voltage_v = current
+                if value is None:  # already set by hand
+                    gen.guard.check_supply(gen, current)
 
     def _read_scope(self) -> tuple[FloatArray | None, dict[str, Quantity]]:
         scope = self.instruments.scope

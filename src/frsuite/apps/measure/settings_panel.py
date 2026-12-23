@@ -28,16 +28,21 @@ from PySide6.QtWidgets import (
 from frsuite.acquisition.engine import GENERATOR_SETTINGS
 from frsuite.core.model import Quantity, Status
 from frsuite.core.units import UnitError, convert, parse_number
+from frsuite.gui_common.beta import beta_badge
 from frsuite.gui_common.instrument_manager import InstrumentManager
 from frsuite.gui_common.tooltips import set_tip
-from frsuite.instruments.procedures import OSA_SETTINGS, apply_each, read_settings
+from frsuite.instruments.procedures import BURST_SETTINGS, OSA_SETTINGS, apply_each, read_settings
 from frsuite.instruments.profile import Action
 
-__all__ = ["DISPLAY_UNITS", "SettingField", "SettingsPanel"]
+__all__ = ["DISPLAY_UNITS", "SettingField", "SettingsPanel", "burst_heading"]
 
 log = logging.getLogger(__name__)
 
-DISPLAY_UNITS: dict[str, str] = {"pulse_width": "ns", "time_scale": "ns"}
+DISPLAY_UNITS: dict[str, str] = {
+    "pulse_width": "ns",
+    "time_scale": "ns",
+    "burst_period": "ms",
+}
 """Keys shown in another unit than the instrument uses (conversion is automatic)."""
 
 LABELS: dict[str, str] = {
@@ -54,6 +59,9 @@ LABELS: dict[str, str] = {
     "offset": "Offset",
     "frequency": "Frequency",
     "output": "Output",
+    "burst": "Burst mode",
+    "burst_cycles": "Pulses per burst",
+    "burst_period": "Burst period",
     "time_scale": "Time per division",
     "time_position": "Trigger position",
     "trigger_source": "Trigger source",
@@ -71,7 +79,10 @@ LABELS: dict[str, str] = {
 
 ROLE_KEYS: dict[str, tuple[str, ...]] = {
     "osa": OSA_SETTINGS,
-    "generator": tuple(k for k in GENERATOR_SETTINGS if k not in ("frequency", "output")),
+    "generator": (
+        *(k for k in GENERATOR_SETTINGS if k not in ("frequency", "output")),
+        *BURST_SETTINGS,
+    ),
 }
 
 _ERROR_STYLE = "border: 1px solid #a00000;"
@@ -208,6 +219,19 @@ class SettingField:
         return self.widget.text()
 
 
+def burst_heading() -> QWidget:
+    """Heading of the burst settings with their warning."""
+    box = QWidget()
+    lay = QHBoxLayout(box)
+    lay.setContentsMargins(0, 6, 0, 0)
+    label = QLabel("<b>Burst mode</b>")
+    set_tip(label, "settings.burst")
+    lay.addWidget(label)
+    lay.addWidget(beta_badge("burst"))
+    lay.addStretch(1)
+    return box
+
+
 class SettingsPanel(QWidget):
     """OSA and generator settings plus manual setup values."""
 
@@ -222,7 +246,7 @@ class SettingsPanel(QWidget):
         self.manager = manager
         self.fields: dict[str, dict[str, SettingField]] = {}
         self.boxes: dict[str, QGroupBox] = {}
-        self._profiles: dict[str, str] = {}
+        self._profiles: dict[str, object] = {}
         self._saved: dict[str, dict[str, Any]] = {}
         self.read_btn = QPushButton("Read from instruments")
         set_tip(self.read_btn, "settings.read")
@@ -267,8 +291,8 @@ class SettingsPanel(QWidget):
     def rebuild(self) -> None:
         """Create the fields from the chosen profiles (kept values survive)."""
         for role, box in self.boxes.items():
-            pid = self.manager.roles[role].profile
-            if self._profiles.get(role) == pid and role in self.fields:
+            prof = self.manager.profiles.get(self.manager.roles[role].profile)
+            if self._profiles.get(role) is prof and role in self.fields:
                 continue
             old = {k: f.text() for k, f in self.fields.get(role, {}).items()}
             old.update(self._saved.pop(role, {}))
@@ -277,8 +301,7 @@ class SettingsPanel(QWidget):
             while form.rowCount():
                 form.removeRow(0)
             self.fields[role] = {}
-            self._profiles[role] = pid
-            prof = self.manager.profiles.get(pid)
+            self._profiles[role] = prof
             if prof is None:
                 form.addRow(QLabel("No profile chosen (Tools → Instruments)"))
                 continue
@@ -287,6 +310,8 @@ class SettingsPanel(QWidget):
                     continue
                 f = SettingField(key, prof.actions[f"set_{key}"])
                 self.fields[role][key] = f
+                if key == BURST_SETTINGS[0]:
+                    form.addRow(burst_heading())
                 unit = f" [{f.display_unit}]" if f.display_unit and not f.choices else ""
                 form.addRow(f"{LABELS.get(key, key)}{unit}:", f.widget)
                 if key in old:

@@ -15,9 +15,11 @@ import numpy as np
 import numpy.typing as npt
 
 from frsuite.core.model import Quantity, Source, Status
+from frsuite.core.units import UnitError, convert
 from frsuite.instruments.instrument import Instrument, InstrumentError
 
 __all__ = [
+    "BURST_SETTINGS",
     "OSA_SETTINGS",
     "SCOPE_CHANNELS",
     "SCOPE_CHANNEL_SETTINGS",
@@ -46,6 +48,8 @@ OSA_SETTINGS = (
     "reference_level",
     "level_offset",
 )
+#: Burst mode of the generator in the order it is sent (switched on last).
+BURST_SETTINGS = ("burst_cycles", "burst_period", "burst")
 SCOPE_CHANNELS = ("CH1", "CH2", "CH3", "CH4")
 #: Scope settings of the control panel in the order they are sent (mode before averages).
 SCOPE_SETTINGS = (
@@ -79,6 +83,8 @@ def apply_settings(inst: Instrument, settings: Mapping[str, Any]) -> dict[str, Q
         InstrumentError: On the first failing setting (the caller shows the pause dialog).
     """
     result: dict[str, Quantity] = {}
+    if inst.guard is not None:
+        settings = inst.guard.order(inst, settings)
     for key, value in settings.items():
         result.update(_apply_one(inst, key, value))
     return result
@@ -96,6 +102,11 @@ def apply_each(
     """
     result: dict[str, Quantity] = {}
     errors: dict[str, InstrumentError] = {}
+    if inst.guard is not None:
+        try:
+            settings = inst.guard.order(inst, settings)
+        except InstrumentError as exc:
+            return result, dict.fromkeys(settings, exc)
     for key, value in settings.items():
         try:
             result.update(_apply_one(inst, key, value, channel))
@@ -112,6 +123,8 @@ def _apply_one(
     unit = None
     if isinstance(value, tuple) or (isinstance(value, list) and len(value) == 2):
         value, unit = value  # a list after reading a plan from JSON (resumed measurement)
+    if key == "burst" and value and inst.has("prepare_burst"):
+        inst.run_checked("prepare_burst")
     return {key: inst.set(f"set_{key}", value, unit, channel=channel)}
 
 
@@ -144,6 +157,7 @@ def osa_sweep(osa: Instrument, *, start: bool = True) -> FloatArray:
         raise InstrumentError(
             "parse_error", "read_axis", "answer needs the fields 'start' and 'stop'"
         )
+    start_nm, stop_nm = (_axis_nm(osa, axis, key) for key in ("start", "stop"))
     n = trace.size
     if n == 0:
         raise InstrumentError("parse_error", "read_trace", "empty trace")
@@ -152,8 +166,18 @@ def osa_sweep(osa: Instrument, *, start: bool = True) -> FloatArray:
         osa.log(
             "warning", f"axis reports {points} points, trace has {n}; axis rebuilt for {n} points"
         )
-    wavelength = np.linspace(float(axis["start"]), float(axis["stop"]), n)
+    wavelength = np.linspace(start_nm, stop_nm, n)
     return np.column_stack([wavelength, trace, 10.0 ** (trace / 10.0)])
+
+
+def _axis_nm(osa: Instrument, axis: Mapping[str, Any], key: str) -> float:
+    """End of the wavelength axis in nm; the profile gives the unit of the field (default nm)."""
+    fields = (osa.action("read_axis").returns or {}).get("fields", [])
+    unit = next((str(f.get("unit", "")) for f in fields if f.get("name") == key), "") or "nm"
+    try:
+        return float(convert(float(axis[key]), unit, "nm"))
+    except UnitError as exc:
+        raise InstrumentError("parse_error", "read_axis", str(exc)) from exc
 
 
 @dataclass

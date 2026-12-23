@@ -57,6 +57,9 @@ class SimLab:
         amplitude_v: Generator amplitude (Vpp).
         offset_v: Generator offset.
         output_on: Generator output.
+        burst_on: Burst mode (only stored, the simulated light does not depend on it).
+        burst_cycles: Pulses per burst.
+        burst_period_s: Time from burst to burst.
         supply_voltage_v: Voltage of the manual power supply (set by hand in the demo).
         threshold_v: Lasing threshold voltage.
         speed: Factor for simulated sweep times (0 = instant, used in tests; 1 = realistic).
@@ -75,6 +78,9 @@ class SimLab:
     amplitude_v: float = 2.0
     offset_v: float = 1.0
     output_on: bool = True
+    burst_on: bool = False
+    burst_cycles: int = 1
+    burst_period_s: float = 10e-3
     supply_voltage_v: float = 16.0
     threshold_v: float = 10.0
     speed: float = 0.0
@@ -293,6 +299,14 @@ class SimGenerator(_SimDevice):
             lab.amplitude_v = _number(arg)
         elif head == "SOUR1:VOLT:OFFS":
             lab.offset_v = _number(arg)
+        elif head == "SOUR1:BURS:NCYC":
+            lab.burst_cycles = round(_number(arg))
+        elif head == "SOUR1:BURS:INT:PER":
+            lab.burst_period_s = _number(arg)
+        elif head == "SOUR1:BURS:STAT":
+            lab.burst_on = arg.upper() in ("ON", "1")
+        elif head in ("SOUR1:BURS:MODE", "TRIG1:SOUR"):
+            pass  # only the internally triggered mode is simulated
         elif head == "OUTP1":
             lab.output_on = arg.upper() in ("ON", "1")
         else:
@@ -305,9 +319,13 @@ class SimGenerator(_SimDevice):
             "SOUR1:PULS:WIDT": lab.pulse_width_s,
             "SOUR1:VOLT": lab.amplitude_v,
             "SOUR1:VOLT:OFFS": lab.offset_v,
+            "SOUR1:BURS:NCYC": float(lab.burst_cycles),
+            "SOUR1:BURS:INT:PER": lab.burst_period_s,
         }
         if head in values:
             return f"{values[head]:+.15E}"
+        if head == "SOUR1:BURS:STAT":
+            return "1" if lab.burst_on else "0"
         if head == "OUTP1":
             return "1" if lab.output_on else "0"
         if head == "SYST:ERR":

@@ -12,11 +12,14 @@ references between actions (``readback``, ``choices_from``, ``safe_state``) are 
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
+from string import Formatter
 from typing import Any
 
+from frsuite.core.project import USED_PROFILES
 from frsuite.instruments.roles import ROLES
 
 __all__ = [
@@ -28,6 +31,7 @@ __all__ = [
     "list_shipped_profiles",
     "load_profile",
     "parse_profile",
+    "used_before",
 ]
 
 SCHEMA_NAME = "frsuite.device-profile"
@@ -217,6 +221,7 @@ def parse_profile(data: Any, source: str = "<profile>") -> DeviceProfile:
     }
     problems: list[str] = []
     for a in actions.values():
+        problems += _placeholder_problems(a)
         if a.readback and a.readback not in actions:
             problems.append(f"actions → {a.name} → readback: unknown action '{a.readback}'")
         if a.readback and actions.get(a.readback) and not actions[a.readback].query:
@@ -257,6 +262,35 @@ def parse_profile(data: Any, source: str = "<profile>") -> DeviceProfile:
         safe_state=list(data.get("safe_state", [])),
         source=source,
     )
+
+
+_VALUE_FORMAT = re.compile(r"[<>^=]?[+\- ]?[#0]?\d{0,2},?(\.\d{1,2})?[a-zA-Z%]?")
+
+
+def _placeholder_problems(act: Action) -> list[str]:
+    """Only ``{value}`` with a short number format and ``{channel}`` may appear in a command."""
+    where = f"actions → {act.name}"
+    template = act.write if act.write is not None else act.query or ""
+    try:
+        parts = [(n, s or "", c) for _t, n, s, c in Formatter().parse(template) if n is not None]
+    except ValueError as exc:
+        return [f"{where}: braces in the command: {exc}"]
+    out = []
+    for name, spec, conversion in parts:
+        plain = not conversion and _VALUE_FORMAT.fullmatch(spec) is not None
+        if not (plain and (name == "value" or (name == "channel" and not spec))):
+            out.append(f"{where}: unknown placeholder {{{name}{':' if spec else ''}{spec}}}")
+    return out
+
+
+def used_before(profile: DeviceProfile, idn: str = "") -> bool:
+    """True if the program has been used with this instrument (shipped profile, matching IDN)."""
+    if profile.role == "manual":
+        return True
+    if profile.id not in USED_PROFILES or not profile.source.startswith("shipped:"):
+        return False
+    expected = str(profile.connection.get("idn_contains", ""))
+    return not idn or expected.lower() in idn.lower()
 
 
 def list_shipped_profiles() -> list[str]:

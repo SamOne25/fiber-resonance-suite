@@ -9,8 +9,8 @@ device:
   role: generator
   vendor: Keysight
   model: 33500B
-  profile_version: 1.1.0
-  source: "Frequency, pulse width, amplitude, offset from AIO Control; OUTP1 and SYST:ERR? from the 33500B programming guide"
+  profile_version: 1.2.0
+  source: "Frequency, pulse width, amplitude, offset from AIO Control; OUTP1, SYST:ERR? and the burst commands from the 33500B documentation (burst never tested on an instrument)"
 
 connection:
   interface: visa
@@ -77,4 +77,30 @@ actions:
     readback: get_output
   get_output:
     query: "OUTP1?"
+    returns: {type: bool}
+
+  # Burst mode: from the Keysight 33500 SCPI documentation, never tested on a real instrument
+  prepare_burst:
+    write: "SOUR1:BURS:MODE TRIG;:TRIG1:SOUR IMM"
+  set_burst_cycles:
+    write: "SOUR1:BURS:NCYC {value}"
+    value: {type: int, min: 1, max: 100000000}
+    readback: get_burst_cycles
+  get_burst_cycles:
+    query: "SOUR1:BURS:NCYC?"
+    returns: {type: int}
+  set_burst_period:
+    write: "SOUR1:BURS:INT:PER {value:.9e}"
+    value: {type: float, unit: s, min: 0.000001, max: 8000}
+    readback: get_burst_period
+    tolerance: {rel: 0.000001}
+  get_burst_period:
+    query: "SOUR1:BURS:INT:PER?"
+    returns: {type: float, unit: s}
+  set_burst:
+    write: "SOUR1:BURS:STAT {value}"
+    value: {type: bool, true_command: "ON", false_command: "OFF"}
+    readback: get_burst
+  get_burst:
+    query: "SOUR1:BURS:STAT?"
     returns: {type: bool}

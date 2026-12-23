@@ -250,7 +250,7 @@ def test_help_search_lists_sections(window, qtbot) -> None:  # type: ignore[no-u
     panel._clicked(item)
     assert panel.current_doc.endswith(".md")
     panel.search.setText("")
-    assert panel.toc.topLevelItemCount() == 8  # one entry per document
+    assert panel.toc.topLevelItemCount() == 9  # one entry per document
 
 
 @pytest.mark.gui

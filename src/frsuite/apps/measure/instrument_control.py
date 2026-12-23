@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (
 )
 
 from frsuite.apps.measure.scope_view import ScopeView
-from frsuite.apps.measure.settings_panel import LABELS, SettingField
+from frsuite.apps.measure.settings_panel import LABELS, SettingField, burst_heading
 from frsuite.core.model import Quantity, Status
 from frsuite.gui_common.beta import beta_badge
 from frsuite.gui_common.instrument_manager import InstrumentManager
@@ -46,6 +46,7 @@ from frsuite.gui_common.tooltips import set_tip
 from frsuite.gui_common.worker import run_async
 from frsuite.instruments.instrument import Instrument, InstrumentError
 from frsuite.instruments.procedures import (
+    BURST_SETTINGS,
     OSA_SETTINGS,
     SCOPE_CHANNEL_SETTINGS,
     SCOPE_CHANNELS,
@@ -54,6 +55,7 @@ from frsuite.instruments.procedures import (
     osa_sweep,
     read_settings,
 )
+from frsuite.instruments.profile import used_before
 
 __all__ = ["InstrumentControl", "InstrumentSection"]
 
@@ -68,7 +70,7 @@ _ADJUSTED = "border: 1px solid #c77700;"
 _SETTINGS = {
     "osa": OSA_SETTINGS,
     "scope": SCOPE_SETTINGS,
-    "generator": ("frequency", "pulse_width", "amplitude", "offset"),
+    "generator": ("frequency", "pulse_width", "amplitude", "offset", *BURST_SETTINGS),
 }
 _TITLES = {
     "osa": "Optical spectrum analyzer",
@@ -91,6 +93,8 @@ class InstrumentSection(QGroupBox):
     command_failed = Signal(str, str, str)
     values_read = Signal(str, object)
     changed = Signal()
+    feedback_requested = Signal(str)
+    """Role of an instrument the program has not been used with yet."""
 
     def __init__(self, role: str, manager: InstrumentManager) -> None:
         """Create the section."""
@@ -102,7 +106,7 @@ class InstrumentSection(QGroupBox):
         self.action_buttons: list[tuple[QPushButton, str]] = []
         self.working = False
         self.locked = False
-        self._profile: str | None = None
+        self._profile: object = None
         self._was_connected = False
 
         self.status = QLabel("")
@@ -128,8 +132,23 @@ class InstrumentSection(QGroupBox):
         self.channel_grid.setContentsMargins(0, 0, 0, 0)
         self.channel_box.setVisible(role == "scope")
         self.extra = QVBoxLayout()
+        self.new_box = QWidget()
+        new_lay = QHBoxLayout(self.new_box)
+        new_lay.setContentsMargins(0, 0, 0, 0)
+        new_text = QLabel(
+            "Not used with this program so far: please compare the values with the instrument."
+        )
+        new_text.setWordWrap(True)
+        self.feedback_btn = QPushButton("Tell us if it works ...")
+        set_tip(self.feedback_btn, "control.feedback")
+        self.feedback_btn.clicked.connect(lambda: self.feedback_requested.emit(self.role))
+        new_lay.addWidget(beta_badge("other_instrument"), 0, Qt.AlignmentFlag.AlignTop)
+        new_lay.addWidget(new_text, 1)
+        new_lay.addWidget(self.feedback_btn)
+        self.new_box.setVisible(False)
         lay = QVBoxLayout(self)
         lay.addLayout(head)
+        lay.addWidget(self.new_box)
         lay.addLayout(self.buttons)
         lay.addWidget(self.form_box)
         lay.addWidget(self.channel_box)
@@ -155,10 +174,10 @@ class InstrumentSection(QGroupBox):
 
     def rebuild(self) -> None:
         """Create the fields from the chosen profile."""
-        pid = self.manager.roles[self.role].profile
-        if pid == self._profile:
+        prof = self.manager.profiles.get(self.manager.roles[self.role].profile)
+        if prof is self._profile:
             return
-        self._profile = pid
+        self._profile = prof
         self.fields.clear()
         self.shown.clear()
         while self.form.rowCount():
@@ -166,13 +185,14 @@ class InstrumentSection(QGroupBox):
         while (item := self.channel_grid.takeAt(0)) is not None:
             if (w := item.widget()) is not None:
                 w.deleteLater()
-        prof = self.manager.profiles.get(pid)
         if prof is None:
             return
         for key in _SETTINGS[self.role]:
             if prof.has(f"set_{key}"):
                 f = SettingField(key, prof.actions[f"set_{key}"])
                 self.fields[(None, key)] = f
+                if key == BURST_SETTINGS[0]:
+                    self.form.addRow(burst_heading())
                 self.form.addRow(self._label(f), f.widget)
         if self.role != "scope":
             return
@@ -222,6 +242,9 @@ class InstrumentSection(QGroupBox):
         for btn, action in self.action_buttons:
             btn.setEnabled(ready and inst is not None and inst.has(action))
         self.connect_btn.setVisible(inst is None)
+        self.new_box.setVisible(
+            inst is not None and not used_before(inst.profile, inst.info.idn_raw or "")
+        )
         if inst is None:
             text = self.manager.roles[self.role].status
         elif self.locked:
@@ -419,6 +442,10 @@ class InstrumentControl(QWidget):
     command_failed = Signal(str, str, str)
     generator_read = Signal(object)
     """Generator settings ``{key: Quantity}`` after reading or sending."""
+    limits_requested = Signal()
+    """The settings of the generator limits should open."""
+    feedback_requested = Signal(str)
+    """Role of an instrument the program has not been used with yet."""
 
     def __init__(
         self, manager: InstrumentManager, scope_view: ScopeView, parent: QWidget | None = None
@@ -460,6 +487,17 @@ class InstrumentControl(QWidget):
         self.on_btn = gen.add_action("Output ON", "set_output", "control.gen_on", 1)
         self.off_btn = gen.add_action("Output OFF", "set_output", "control.gen_off", 0)
 
+        self.limits = QLabel()
+        self.limits.setWordWrap(True)
+        set_tip(self.limits, "control.limits")
+        limits_btn = QPushButton("Limits ...")
+        set_tip(limits_btn, "control.limits")
+        limits_btn.clicked.connect(self.limits_requested)
+        limits_row = QHBoxLayout()
+        limits_row.addWidget(self.limits, 1)
+        limits_row.addWidget(limits_btn)
+        gen.extra.addLayout(limits_row)
+
         intro = QLabel(
             "Settings like on the front panels. <b>Send changes</b> sends only the changed "
             "fields and reads them back. Locked while a measurement is running."
@@ -477,6 +515,7 @@ class InstrumentControl(QWidget):
                 box_lay.addWidget(section, 0 if section is gen else 1)
                 section.message.connect(self.message)
                 section.command_failed.connect(self.command_failed)
+                section.feedback_requested.connect(self.feedback_requested)
             area = QScrollArea()
             area.setWidgetResizable(True)
             area.setFrameShape(QScrollArea.Shape.NoFrame)
@@ -490,10 +529,21 @@ class InstrumentControl(QWidget):
         lay.addWidget(split, 1)
 
         gen.values_read.connect(self._generator_values)
+        manager.limits_changed.connect(self._show_limits)
+        self._show_limits()
         scope.changed.connect(lambda: scope_view.snapshot(quiet=True))
         scope_view.updated.connect(self._draw_scope)
         for section in self.sections.values():
             section.update_state()
+
+    def _show_limits(self) -> None:
+        guard = self.manager.guard
+        warning = guard.limits.peak_warning(guard.supply_voltage_v)
+        self.limits.setText(
+            f"Limits: {guard.limits.text(guard.supply_voltage_v)}"
+            + (f"\n{warning}" if warning else "")
+        )
+        self.limits.setStyleSheet("color: #a00000;" if warning else "")
 
     @property
     def sweeping(self) -> bool:

@@ -18,7 +18,9 @@ __all__ = [
     "BETA_NOTICE",
     "ISSUES_URL",
     "REPOSITORY_URL",
+    "USED_PROFILES",
     "BetaFeature",
+    "device_feedback_text",
     "new_issue_url",
     "report_text",
 ]
@@ -40,6 +42,7 @@ class BetaFeature:
 
     title: str
     reason: str
+    level: str = "BETA"
 
 
 BETA_FEATURES: dict[str, BetaFeature] = {
@@ -63,8 +66,56 @@ BETA_FEATURES: dict[str, BetaFeature] = {
         "Tested only with simulated instruments. Try a short sequence before you leave a "
         "long one unattended.",
     ),
+    "other_instrument": BetaFeature(
+        "Other instrument",
+        "The program has not been used with this instrument so far. Its commands may be wrong: "
+        "compare the values with the instrument.",
+    ),
+    "profile_wizard": BetaFeature(
+        "New instrument with the help of an AI",
+        "Tested only with simulated instruments. The commands come from an AI and can be wrong.",
+    ),
+    "burst": BetaFeature(
+        "Burst mode",
+        "Never tested on a real generator, and it may not work at all. The commands come from the "
+        "documentation of the Keysight 33500 series. Watch the signal on an oscilloscope.",
+        level="SUPER BETA",
+    ),
 }
 """Remove an entry (and the badges using it) once the function has been tested in the lab."""
+
+
+USED_PROFILES = ("anritsu-ms9740a", "keysight-33500b", "tektronix-dpo7354")
+"""Shipped profiles of the instruments the program has been used with."""
+
+
+def device_feedback_text(label: str, profile_id: str) -> str:
+    """Text for the feedback about an instrument that is not in :data:`USED_PROFILES`.
+
+    Contains no address and no serial number.
+    """
+    return "\n".join(
+        [
+            f"**Instrument:** {label} (profile `{profile_id}`)",
+            "",
+            "**What works?** (connect, read, send, measure)",
+            "",
+            "",
+            "**What does not work?**",
+            "",
+            "",
+            "**Firmware version** (from the *IDN? answer, please leave out the serial number)",
+            "",
+            "",
+            "**May the profile be added to the program?** If yes, please attach the YAML file "
+            "(Tools → Profile editor). It contains no address.",
+            "",
+            "",
+            "**System**",
+            f"- Fiber Resonance Suite {__version__}, Python {platform.python_version()}, "
+            f"{platform.system()} {platform.release()}",
+        ]
+    )
 
 
 def report_text(instruments: Iterable[str] = (), error: str = "") -> str:
@@ -95,6 +146,7 @@ def report_text(instruments: Iterable[str] = (), error: str = "") -> str:
     return "\n".join(lines)
 
 
-def new_issue_url(body: str) -> str:
+def new_issue_url(body: str, title: str = "") -> str:
     """Address that opens a new, prefilled issue (nothing is sent until the user submits it)."""
-    return f"{ISSUES_URL}/new?{urlencode({'body': body})}"
+    query = {"title": title, "body": body} if title else {"body": body}
+    return f"{ISSUES_URL}/new?{urlencode(query)}"

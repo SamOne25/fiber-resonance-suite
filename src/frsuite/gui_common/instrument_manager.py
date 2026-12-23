@@ -35,6 +35,7 @@ from frsuite.gui_common.tooltips import set_tip
 from frsuite.gui_common.worker import run_async
 from frsuite.instruments.factory import open_instrument
 from frsuite.instruments.instrument import Instrument
+from frsuite.instruments.limits import GeneratorGuard, GeneratorLimits
 from frsuite.instruments.profile import DeviceProfile, list_shipped_profiles, load_profile
 from frsuite.instruments.simulation import SimLab
 
@@ -70,17 +71,33 @@ class InstrumentManager(QObject):
     connection_failed = Signal(str, str)
     """``(role, error text)`` when an instrument could not be connected."""
 
+    warning = Signal(str)
+    """Text for the notification bar (e.g. a generator limit is exceeded after connecting)."""
+
+    limits_changed = Signal()
+    """The generator limits or the supply voltage used for them changed."""
+
+    profiles_changed = Signal()
+    """An own profile was added or read again."""
+
     def __init__(self, config_file: Path | None = None, parent: QObject | None = None) -> None:
         """Create the manager and read the saved configuration."""
         super().__init__(parent)
         self.config_file = config_file
         self.lab = SimLab()
+        self.guard = GeneratorGuard()
         self.profiles: dict[str, DeviceProfile] = {}
         for pid in list_shipped_profiles():
             try:
                 self.profiles[pid] = load_profile(pid)
             except (ValueError, OSError) as exc:  # a broken shipped profile must not stop us
                 log.error("Shipped profile %s cannot be loaded: %s", pid, exc)
+        if config_file is not None:
+            for path in sorted((config_file.parent / "profiles").glob("*.y*ml")):
+                try:
+                    self.profiles[str(path)] = load_profile(path)
+                except (ValueError, OSError) as exc:
+                    log.warning("Own profile %s cannot be loaded: %s", path, exc)
         self.roles: dict[str, RoleConfig] = {r: RoleConfig() for r in ROLES}
         for role, cfg in self.roles.items():
             ids = self.profile_ids(role)
@@ -96,7 +113,29 @@ class InstrumentManager(QObject):
         """Register an own profile file; returns its id."""
         prof = load_profile(path)
         self.profiles[str(path)] = prof
+        self.profiles_changed.emit()
         return str(path)
+
+    def choose(self, role: str, profile: str, address: str, demo: bool) -> None:
+        """Use a profile and address for a role (disconnects the instrument used before)."""
+        self.disconnect_role(role)
+        cfg = self.roles[role]
+        cfg.profile, cfg.address, cfg.demo = profile, address, demo
+        self.save()
+        self.profiles_changed.emit()
+        self.changed.emit(role)
+
+    # ------------------------------------------------------------------ generator limits
+    def set_limits(self, limits: GeneratorLimits) -> None:
+        """Use new generator limits (also for a connected generator)."""
+        self.guard.limits = limits
+        self.limits_changed.emit()
+
+    def set_supply_voltage(self, volts: float | None) -> None:
+        """Supply voltage entered for the measurement (``None`` = the one of the limits)."""
+        if volts != self.guard.supply_voltage_v:
+            self.guard.supply_voltage_v = volts
+            self.limits_changed.emit()
 
     # ------------------------------------------------------------------ connection
     def connect_role(self, role: str) -> None:
@@ -113,10 +152,14 @@ class InstrumentManager(QObject):
         lab = self.lab if cfg.demo else None
         address = cfg.address or None
 
-        def work() -> Instrument:
-            return open_instrument(profile, address, lab=lab, log=_instrument_log)
+        guard = self.guard if role == "generator" else None
 
-        def done(inst: Any) -> None:
+        def work() -> tuple[Instrument, list[str]]:
+            inst = open_instrument(profile, address, lab=lab, log=_instrument_log, guard=guard)
+            return inst, guard.problems(inst) if guard is not None else []
+
+        def done(result: Any) -> None:
+            inst, problems = result
             cfg.instrument = inst
             info = inst.info
             cfg.status = "connected" + (" (demo)" if cfg.demo else "")
@@ -124,6 +167,8 @@ class InstrumentManager(QObject):
                 cfg.status += f": {info.idn_raw}"
             log.info("%s connected: %s", ROLES[role], cfg.status)
             self.changed.emit(role)
+            for text in problems:
+                self.warning.emit(f"{ROLES[role]}: {text} (nothing was changed)")
 
         def failed(exc: BaseException, _tb: str) -> None:
             cfg.instrument = None
@@ -203,6 +248,9 @@ def _instrument_log(level: str, source: str, message: str) -> None:
 class InstrumentPanel(QWidget):
     """Widget for the instrument manager."""
 
+    new_requested = Signal()
+    """The assistant for a new device profile should open."""
+
     def __init__(self, manager: InstrumentManager, parent: QWidget | None = None) -> None:
         """Create the panel."""
         super().__init__(parent)
@@ -216,10 +264,6 @@ class InstrumentPanel(QWidget):
         for i, (role, label) in enumerate(ROLES.items(), start=1):
             cfg = manager.roles[role]
             combo = QComboBox()
-            for pid in manager.profile_ids(role):
-                combo.addItem(manager.profiles[pid].label, pid)
-            idx = combo.findData(cfg.profile)
-            combo.setCurrentIndex(max(idx, 0))
             addr = QLineEdit(cfg.address)
             addr.setPlaceholderText("IP address or VISA resource")
             addr.setMinimumWidth(170)
@@ -243,6 +287,7 @@ class InstrumentPanel(QWidget):
                 "btn": btn,
                 "status": status,
             }
+            self._fill_row(role)
             combo.currentIndexChanged.connect(lambda _i, r=role: self._edited(r))
             addr.editingFinished.connect(lambda r=role: self._edited(r))
             demo.toggled.connect(lambda _c, r=role: self._edited(r))
@@ -251,6 +296,10 @@ class InstrumentPanel(QWidget):
         grid.setColumnStretch(5, 2)
 
         all_row = QHBoxLayout()
+        self.new_btn = QPushButton("New instrument (AI) ...")
+        set_tip(self.new_btn, "inst.new")
+        self.new_btn.clicked.connect(self.new_requested)
+        all_row.addWidget(self.new_btn)
         connect_all = QPushButton("Connect all")
         disconnect_all = QPushButton("Disconnect all")
         set_tip(connect_all, "inst.connect_all")
@@ -280,6 +329,28 @@ class InstrumentPanel(QWidget):
         lay.addLayout(all_row)
         lay.addWidget(ubox, 1)
         manager.changed.connect(self._update_role)
+        manager.profiles_changed.connect(self._profiles_changed)
+        self._fill_units()
+
+    def _fill_row(self, role: str) -> None:
+        """Show profile, address and demo of a role without sending edits back."""
+        row, cfg = self.rows[role], self.manager.roles[role]
+        combo = row["combo"]
+        for w in (combo, row["addr"], row["demo"]):
+            w.blockSignals(True)
+        combo.clear()
+        for pid in self.manager.profile_ids(role):
+            own = Path(pid).suffix.lower() in (".yaml", ".yml")
+            combo.addItem(self.manager.profiles[pid].label + (" (own)" if own else ""), pid)
+        combo.setCurrentIndex(max(combo.findData(cfg.profile), 0))
+        row["addr"].setText(cfg.address)
+        row["demo"].setChecked(cfg.demo)
+        for w in (combo, row["addr"], row["demo"]):
+            w.blockSignals(False)
+
+    def _profiles_changed(self) -> None:
+        for role in ROLES:
+            self._fill_row(role)
         self._fill_units()
 
     def _edited(self, role: str) -> None:

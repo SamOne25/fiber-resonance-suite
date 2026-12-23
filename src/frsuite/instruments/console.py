@@ -12,10 +12,14 @@ Input:
 * ``actions`` - list the actions of the profile, ``info`` - instrument information.
 * ``demo supply 18`` - demo mode only: change the simulated supply voltage.
 * ``help``, ``quit``.
+
+Actions of the function generator respect the limits of the settings. A raw command is sent as it
+is; the console then reads the generator back and warns if a limit is exceeded.
 """
 
 from __future__ import annotations
 
+import re
 import shlex
 from typing import Any
 
@@ -36,6 +40,9 @@ Commands:
   demo supply <V>         demo mode: set the simulated supply voltage
   help                    this text
   quit                    leave the console"""
+
+
+_PLAIN_QUERY = re.compile(r"^[^;\s]+\?$")
 
 
 def _format_result(result: Any) -> str:
@@ -96,9 +103,14 @@ class ScpiConsole:
             if text.startswith("!"):
                 return [self._action(text[1:])]
             if "?" in text:
-                return [self.instrument.query_raw(text)]
-            self.instrument.write_raw(text)
-            return ["(sent)"]
+                lines = [self.instrument.query_raw(text)]
+            else:
+                self.instrument.write_raw(text)
+                lines = ["(sent)"]
+            guard = self.instrument.guard
+            if guard is not None and not _PLAIN_QUERY.match(text):
+                lines += [f"WARNING: {p}" for p in guard.problems(self.instrument)]
+            return lines
         except InstrumentError as exc:
             message = str(exc).removeprefix("raw: ") if exc.action == "raw" else str(exc)
             return [f"ERROR ({exc.kind}): {message}"]

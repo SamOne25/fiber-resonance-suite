@@ -38,6 +38,7 @@ from frsuite.acquisition.plan import (
     PlanError,
     SingleSweepPlan,
 )
+from frsuite.acquisition.precheck import check_plans
 from frsuite.acquisition.recovery import load_plan
 from frsuite.acquisition.sequence import (
     BlockStarted,
@@ -144,6 +145,7 @@ class MeasurementTab(QWidget):
         self.settings_widget.setWidget(side)
         self.freqscan = FrequencyScanArea(favorites, settings, self._fiber_length)
         self.instrument_settings.fiber.textChanged.connect(self.freqscan.update_preview)
+        self.instrument_settings.supply.textChanged.connect(self._supply_changed)
         self.paramscan = ParameterScanArea(manager)
         self.hop = HopArea(favorites)
         self.modes = QTabWidget()
@@ -221,6 +223,9 @@ class MeasurementTab(QWidget):
         value = q.to("m") if q is not None and q.ok else None
         return float(value) if isinstance(value, int | float) else None
 
+    def _supply_changed(self) -> None:
+        self.manager.set_supply_voltage(self.instrument_settings.supply_voltage())
+
     def _go_to_frequency(self, hz: float) -> None:
         self.frequency.spin.setValue(hz)
         self.set_frequency(hz)
@@ -259,6 +264,7 @@ class MeasurementTab(QWidget):
             self._notify("error", "The OSA is not connected. Connect it under Tools → Instruments.")
             return None
         manual = self.manager.profiles.get(self.manager.roles["manual"].profile)
+        self._supply_changed()
         hook = None
         if osa.simulated:
             lab = self.manager.lab
@@ -414,6 +420,14 @@ class MeasurementTab(QWidget):
                     "error", f"{MODES[plan.kind]} needs the function generator (not connected)."
                 )
                 return None
+        problems, warnings = check_plans(
+            plans, self.manager.guard.limits, self.manager.guard.supply_voltage_v
+        )
+        if problems:
+            self._notify("error", "The measurement was not started: " + "; ".join(problems))
+            return None
+        for text in warnings:
+            self._notify("warning", text)
         config = self.engine_config(instruments)
         if any(p.saves for p in plans) and config.base_dir is not None:
             try:

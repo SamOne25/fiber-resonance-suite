@@ -67,6 +67,10 @@ Status: ✅ decided · 🟡 proposed · ❓ open
 | C13 | Sequences (21.12.2026) | Editable list of measurements, waiting times and settings with rounds; one normal file per measurement. Unattended: retry twice, skip, end after 5 failed steps or 2 failed measurements in a row; a failed settings block always ends the sequence. | ✅ beta |
 | C14 | FBG search (23.12.2026) | Extension of C12: 1 to 6 fine passes, optionally with a pulse that gets shorter from pass to pass (geometric steps). Range = one round-trip frequency f₀, coarse step ≤ τ·f·f₀. Ends early when a shorter pulse no longer lases. One file; the note of every sweep names pass and pulse. | ✅ beta |
 | C15 | RBW and points in the live view (23.12.2026) | *Auto* (read from the instrument) or *Manual*, each for itself, like in the analysis (E5). Display only; the file keeps the values read. | ✅ |
+| C16 | Generator limits (23.12.2026) | Optional, empty by default. Frequency, duty cycle and mean current are hard limits, checked in `Instrument.run` for every action; the peak current is only computed and warned about. A limit that cannot be checked refuses the command. Raw console commands are sent unchecked, then read back with a warning: they cannot be interpreted reliably for any instrument. | ✅ |
+| C17 | Burst mode (23.12.2026) | Optional settings of the generator, sent like all others. Limits are calculated without the pauses. Never tested on an instrument: marked SUPER BETA. | ✅ super beta |
+| C18 | New instrument with an AI (23.12.2026) | The program writes the request and checks the answer; it has no connection to an AI. The answer is data only: no YAML tags or aliases, restricted placeholders, all commands shown. The test reads and re-sends present values after a confirmation and never switches the output. | ✅ beta |
+| C19 | Other instruments (23.12.2026) | Instruments the program was not used with are marked BETA with a request for feedback. The list in `docs/instruments.md` is a research result, not a list of supported instruments. | ✅ |
 
 ## D. Saving and file format
 

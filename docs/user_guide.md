@@ -71,6 +71,12 @@ the pulse width in s or ns). The units of every instrument action are listed und
 *Tools → Instruments*. Like every hint, it has *Don't show again*; hidden hints can be shown
 again under *Settings → Hints*.
 
+Then a short **tour** frames the parts of the window one after the other: instruments, settings,
+measuring and analysis. *Next* and *Back* (or the arrow keys) turn the pages, *Skip* or Esc ends
+it. It sends nothing to an instrument, and afterwards the tabs and panels are as before. With
+*Do not show again at the start* it stays closed at the next start. The button *Tour* at the
+right of the tabs or *Help → Guided tour* opens it at any time, except during a measurement.
+
 If the program finds an **interrupted measurement** (power failure, crash) in the measurement
 folder, the notification bar offers to resume it or to save it as it is (see
 [Interrupted measurements](#interrupted-measurements)).
@@ -126,6 +132,50 @@ an action of the profile, read the error queue. A command ending in `?` is a que
 
 **Profile editor** (*Tools*): open a shipped profile as template, edit it, *Check* it against
 the schema and save it as your own profile.
+
+### Generator limits
+
+*Settings → Generator limits*, or *Limits ...* in the instrument control. All fields are empty at
+first, and an empty field means no limit.
+
+| Field | Effect |
+|---|---|
+| Maximum frequency | A higher frequency is not sent. |
+| Maximum duty cycle | D = f · τ (frequency times pulse width); a command that would exceed it is not sent. |
+| Maximum mean current | I · D with the computed peak current I; not sent either. Needs supply voltage and series resistance. |
+| Warn above peak current | I = (U − voltage drop) / R. **Only a warning**: the generator does not set the peak current. |
+
+The generator only switches the current. How high it is follows from the supply voltage and the
+resistance, so check the peak current with these values and lower the supply voltage if needed. A
+supply voltage entered under *Measurement settings* or confirmed in a parameter scan is used instead
+of the one in the settings. The computed current is an estimate, not a measurement.
+
+The limits hold for measurements, the FBG search, sequences, the instrument control and actions
+(`!set_frequency`) in the SCPI console. A plan that would exceed a limit does not start. If a value
+needed for a limit cannot be read, the command is refused. The values set before the program connected are
+checked too: after connecting (warning) and before the first sweep.
+
+**Not covered:** raw commands in the SCPI console are sent as they are; the console reads the values
+back and warns. The program does not watch the front panel of the instrument. The limits do not
+replace a current limit in the supply.
+
+### New instrument with the help of an AI
+
+*Tools → New instrument with AI ...* (beta) adds an instrument the program does not know:
+
+1. Choose the type, enter the model and copy the **request**. Paste it into an AI assistant and
+   attach the programming manual. The program itself has no connection to an AI.
+2. Paste the **answer**. It is checked at once; *Copy problems for the AI* gives you the text for
+   the correction.
+3. Look at the **commands**. Those that reset, calibrate, delete or switch an output are marked.
+4. **Test** with the instrument: the program asks, then reads all values, sends the present values
+   again and measures once. It never switches the output of a generator. Failed actions can be
+   copied for the AI.
+5. **Use** it: the profile is saved in the `profiles` folder of the configuration.
+
+The list of [common instruments](instruments.md) says what to expect. An instrument the program was
+not used with so far is marked BETA. Please tell us whether it works (*Tell us if it works ...*), so
+that it can be added to the list.
 
 ### When a command fails
 
@@ -223,6 +273,21 @@ changed; it is sent before the next sweep.
   filled fields, *Clear* empties them.
 - **Setup (entered by hand)**: power supply voltage and fiber length. They are stored with
   every sweep; the fiber length is used by the analysis to find the harmonic.
+
+### Burst mode
+
+**SUPER BETA: never tested on a real generator; it may not work.** Off as long as the fields are
+empty. The generator then sends groups of pulses instead of a continuous pulse train, and every
+measurement mode runs with these bursts.
+
+- *Pulses per burst* N, *Burst period* T (from burst to burst) and *Burst mode* on. Choose *off* to
+  end it; *(keep)* sends nothing.
+- N pulses must fit into the period (N / f + 1 µs ≤ T); this is checked before the start.
+- The OSA averages over bursts and pauses, so levels are lower, by about N / (f · T). Do not compare
+  them with levels of a continuous pulse train. A video bandwidth higher than 1 / T can show the
+  pauses as gaps in the spectrum.
+- The [generator limits](#generator-limits) are calculated without the pauses, so they also hold here.
+- Watch the signal on an oscilloscope the first time.
 
 ### Live
 
@@ -557,6 +622,11 @@ the decimal point can be chosen under *Settings → Export*. Copy table cells wi
 (instrument timing, VISA backend, crash-safe saving, detection limit, log files). Each page has
 *Reset to defaults*. *Settings → Hints* lists the hidden hints and shows them again.
 
+**Pulse simulation**: a separate program (package `pulssim`) that is not part of this one. If you
+have it, enter its folder and, if it has one, its own Python environment under *Settings → Pulse
+simulation*. The button *Pulse simulation* then appears at the right of the tabs and in *Tools*. It
+opens the simulation in its own window; without a folder there is no button.
+
 The settings and your own files are in the **configuration folder**
 (Windows: `%APPDATA%\Fiber Resonance Suite`, Linux: `~/.config/frsuite`, macOS:
 `~/Library/Application Support/Fiber Resonance Suite`).
@@ -573,6 +643,7 @@ The folder contains:
 | `layouts.json` | panel layouts |
 | `profiles/` | your own device profiles |
 | `logs/frsuite.log` | log file (rotated) |
+| `logs/pulse_simulation.log` | messages of the separate pulse simulation at its last start |
 
 ## Troubleshooting
 
