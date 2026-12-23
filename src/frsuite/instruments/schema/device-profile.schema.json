@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/SamOne25/fiber-resonance-suite/schema/device-profile-1.json",
+  "title": "Fiber Resonance Suite device profile",
+  "description": "Describes an instrument: connection, role and the SCPI command for every action the program needs. Schema version 1.",
+  "type": "object",
+  "required": ["schema", "schema_version", "device", "actions"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"enum": ["frsuite.device-profile", "fbgsuite.device-profile"]},
+    "schema_version": {"const": 1},
+    "device": {
+      "type": "object",
+      "required": ["id", "label", "role"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$", "description": "Unique id, lower case, e.g. anritsu-ms9740a"},
+        "label": {"type": "string", "minLength": 1},
+        "role": {"enum": ["osa", "generator", "scope", "manual"]},
+        "vendor": {"type": "string"},
+        "model": {"type": "string"},
+        "profile_version": {"type": "string"},
+        "author": {"type": "string"},
+        "source": {"type": "string", "description": "Where the commands come from (manual, firmware, tested on ...)"},
+        "notes": {"type": "string"}
+      }
+    },
+    "connection": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "interface": {"enum": ["visa"]},
+        "resource_template": {"type": "string", "description": "VISA resource string, {host} is replaced by the address from the settings"},
+        "timeout_ms": {"type": "integer", "minimum": 1},
+        "read_termination": {"type": "string"},
+        "write_termination": {"type": "string"},
+        "idn_contains": {"type": "string", "description": "Warn if *IDN? does not contain this text"},
+        "init": {"type": "array", "items": {"type": "string"}, "description": "Commands sent after connecting; must not change measurement settings"}
+      }
+    },
+    "timing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command_delay_s": {"type": "number", "minimum": 0},
+        "readback_delay_s": {"type": "number", "minimum": 0}
+      }
+    },
+    "properties": {
+      "type": "object",
+      "description": "Instrument constants, e.g. detection_limit_dbm",
+      "additionalProperties": {"type": ["number", "string", "boolean"]}
+    },
+    "manual_parameters": {
+      "type": "array",
+      "description": "Values the user sets by hand (manual role)",
+      "items": {
+        "type": "object",
+        "required": ["name", "label", "unit"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+          "label": {"type": "string"},
+          "unit": {"type": "string"},
+          "min": {"type": "number"},
+          "max": {"type": "number"},
+          "description": {"type": "string"}
+        }
+      }
+    },
+    "transfer_formats": {
+      "type": "object",
+      "description": "Alternative data transfer formats (e.g. scope waveform encoding); name -> commands and decoding",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["commands", "decode"],
+        "additionalProperties": false,
+        "properties": {
+          "label": {"type": "string"},
+          "commands": {"type": "array", "items": {"type": "string"}},
+          "decode": {"$ref": "#/$defs/returns"}
+        }
+      }
+    },
+    "default_transfer_format": {"type": "string"},
+    "safe_state": {"type": "array", "items": {"type": "string"}, "description": "Actions run after abort or error"},
+    "actions": {
+      "type": "object",
+      "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
+      "additionalProperties": {"$ref": "#/$defs/action"}
+    }
+  },
+  "$defs": {
+    "choice": {
+      "type": "object",
+      "required": ["command"],
+      "additionalProperties": false,
+      "properties": {
+        "command": {"type": ["string", "number"], "description": "Text sent to / received from the instrument"},
+        "label": {"type": "string", "description": "Text shown in the GUI"},
+        "value": {"type": ["number", "string"], "description": "Value in the unit of the action"}
+      }
+    },
+    "value": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"enum": ["float", "int", "string", "choice", "bool"]},
+        "unit": {"type": "string"},
+        "min": {"type": "number"},
+        "max": {"type": "number"},
+        "choices": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/choice"}},
+        "true_command": {"type": "string"},
+        "false_command": {"type": "string"},
+        "suggestions": {"type": "array", "items": {"type": ["number", "string"]}}
+      }
+    },
+    "field": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string"},
+        "type": {"enum": ["float", "int", "string"]},
+        "unit": {"type": "string"}
+      }
+    },
+    "returns": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"enum": ["float", "int", "string", "choice", "bool", "idn", "csv", "float_list", "binary_block"]},
+        "unit": {"type": "string"},
+        "separator": {"type": "string", "description": "for float_list/csv; 'whitespace' splits on any white space"},
+        "fields": {"type": "array", "items": {"$ref": "#/$defs/field"}},
+        "choices_from": {"type": "string", "description": "take the choices of this action"},
+        "datatype": {"enum": ["b", "B", "h", "H", "i", "I", "f", "d"], "description": "binary_block element type (struct code)"},
+        "big_endian": {"type": "boolean"}
+      }
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "anyOf": [{"required": ["write"]}, {"required": ["query"]}],
+      "properties": {
+        "description": {"type": "string"},
+        "write": {"type": "string", "description": "Command template; {value} or {value:.3f} is replaced, {channel} by the channel (CH1 ...)"},
+        "query": {"type": "string", "description": "Query template; answer parsed with 'returns'"},
+        "value": {"$ref": "#/$defs/value"},
+        "returns": {"$ref": "#/$defs/returns"},
+        "readback": {"type": "string", "description": "Action that reads the value back after setting"},
+        "tolerance": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"abs": {"type": "number", "minimum": 0}, "rel": {"type": "number", "minimum": 0}}
+        },
+        "timeout_ms": {"type": "integer", "minimum": 1},
+        "delay_after_s": {"type": "number", "minimum": 0},
+        "log": {"enum": ["full", "summary"]}
+      }
+    }
+  }
+}

@@ -1,0 +1,180 @@
+# Fiber Resonance Suite device profile - Anritsu MS9740A optical spectrum analyzer
+# Commands exactly as used by AIO Control (12/2026). Value ranges from the old GUI.
+schema: frsuite.device-profile
+schema_version: 1
+
+device:
+  id: anritsu-ms9740a
+  label: Anritsu MS9740A
+  role: osa
+  vendor: Anritsu
+  model: MS9740A
+  profile_version: 1.1.0
+  source: "Commands from AIO Control (tested on the instrument); ranges from the old GUI, check the manual for the full ranges"
+
+connection:
+  interface: visa
+  resource_template: "TCPIP0::{host}::inst0::INSTR"
+  timeout_ms: 10000
+  idn_contains: "MS9740"
+
+timing:
+  command_delay_s: 0.0
+  readback_delay_s: 0.0
+
+properties:
+  detection_limit_dbm: -120    # lowest value the OSA returns (confirmed)
+
+safe_state: [stop_sweep]
+
+actions:
+  identify:
+    query: "*IDN?"
+    returns: {type: idn}
+  clear_status:
+    write: "*CLS"
+  read_event_status:
+    query: "*ESR?"
+    returns: {type: int}
+    description: "Standard event status register: tells whether the last command was accepted"
+  read_error:
+    query: "ERR?"
+    returns: {type: string}
+    description: "Not used by AIO Control; check the manual before relying on it"
+
+  set_center_wavelength:
+    write: "CNT {value:.3f}"
+    value: {type: float, unit: nm, min: 800, max: 1700}
+    readback: get_center_wavelength
+    tolerance: {abs: 0.001}
+  get_center_wavelength:
+    query: "CNT?"
+    returns: {type: float, unit: nm}
+
+  set_span:
+    write: "SPN {value:g}"
+    value: {type: float, unit: nm, min: 0, max: 1200, suggestions: [1200, 1000, 500, 200, 100, 50, 22, 20, 10, 5, 2, 1]}
+    readback: get_span
+    tolerance: {abs: 0.001}
+  get_span:
+    query: "SPN?"
+    returns: {type: float, unit: nm}
+
+  set_resolution:
+    write: "RES {value}"
+    value:
+      type: choice
+      unit: nm
+      choices:
+        - {command: "1.0", value: 1.0}
+        - {command: "0.5", value: 0.5}
+        - {command: "0.2", value: 0.2}
+        - {command: "0.1", value: 0.1}
+        - {command: "0.07", value: 0.07}
+        - {command: "0.05", value: 0.05}
+        - {command: "0.03", value: 0.03}
+    readback: get_resolution
+  get_resolution:
+    query: "RES?"
+    returns: {type: choice, choices_from: set_resolution, unit: nm}
+
+  set_video_bandwidth:
+    description: "Video bandwidth (integration). The OSA needs upper-case units, e.g. 1KHZ."
+    write: "VBW {value}"
+    value:
+      type: choice
+      unit: Hz
+      choices:
+        - {command: "1MHZ", label: "1 MHz", value: 1000000}
+        - {command: "100KHZ", label: "100 kHz", value: 100000}
+        - {command: "10KHZ", label: "10 kHz", value: 10000}
+        - {command: "1KHZ", label: "1 kHz", value: 1000}
+        - {command: "100HZ", label: "100 Hz", value: 100}
+        - {command: "10HZ", label: "10 Hz", value: 10}
+    readback: get_video_bandwidth
+  get_video_bandwidth:
+    query: "VBW?"
+    returns: {type: choice, choices_from: set_video_bandwidth, unit: Hz}
+
+  set_sampling_points:
+    write: "MPT {value}"
+    value:
+      type: choice
+      choices:
+        - {command: "51", value: 51}
+        - {command: "101", value: 101}
+        - {command: "201", value: 201}
+        - {command: "251", value: 251}
+        - {command: "501", value: 501}
+        - {command: "1001", value: 1001}
+        - {command: "2001", value: 2001}
+        - {command: "5001", value: 5001}
+        - {command: "10001", value: 10001}
+        - {command: "20001", value: 20001}
+        - {command: "50001", value: 50001}
+    readback: get_sampling_points
+  get_sampling_points:
+    query: "MPT?"
+    returns: {type: choice, choices_from: set_sampling_points}
+
+  set_reference_level:
+    write: "RLV {value:g}"
+    value: {type: float, unit: dBm, min: -90, max: 30}
+    readback: get_reference_level
+    tolerance: {abs: 0.01}
+  get_reference_level:
+    query: "RLV?"
+    returns: {type: float, unit: dBm}
+
+  set_level_offset:
+    write: "LOFS {value:g}"
+    value: {type: float, unit: dB, min: -30, max: 30}
+    readback: get_level_offset
+    tolerance: {abs: 0.01}
+  get_level_offset:
+    query: "LOFS?"
+    returns: {type: float, unit: dB}
+
+  set_smoothing:
+    write: "SMT {value}"
+    value:
+      type: choice
+      choices:
+        - {command: "OFF", label: "off", value: "OFF"}
+        - {command: "3", label: "3 points", value: 3}
+        - {command: "5", label: "5 points", value: 5}
+        - {command: "7", label: "7 points", value: 7}
+        - {command: "9", label: "9 points", value: 9}
+        - {command: "11", label: "11 points", value: 11}
+    readback: get_smoothing
+  get_smoothing:
+    query: "SMT?"
+    returns: {type: choice, choices_from: set_smoothing}
+
+  start_single_sweep:
+    write: "SSI"
+  start_repeat_sweep:
+    write: "SRT"
+  stop_sweep:
+    write: "SST"
+  wait_complete:
+    description: "*OPC? blocks until the sweep is finished (long timeout for slow sweeps)"
+    query: "*OPC?"
+    returns: {type: int}
+    timeout_ms: 1200000
+
+  read_axis:
+    description: "Start wavelength, stop wavelength, number of points"
+    query: "DCA?"
+    returns:
+      type: csv
+      separator: ","
+      fields:
+        - {name: start, unit: nm}
+        - {name: stop, unit: nm}
+        - {name: points, type: int}
+  read_trace:
+    query: "DMA?"
+    returns: {type: float_list, separator: whitespace, unit: dBm}
+    timeout_ms: 60000
+    log: summary

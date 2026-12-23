@@ -1,0 +1,238 @@
+# Fiber Resonance Suite device profile - Tektronix DPO7354 oscilloscope
+# A measurement only reads the scope. Time base, channels and trigger are changed only from the
+# instrument control panel, when the user sends a value there (decision C5, revised 21.12.2026).
+# The control commands (BETA) come from the command reference of Tektronix' own Python package
+# tm_devices (DPO7000 series) and have not been tested on the instrument yet.
+# The old program also sent TRIG:A:MODE AUTO, ACQ:STOPAFTER RUNST and ACQ:STATE ON when
+# connecting; these acquisition commands were removed.
+schema: frsuite.device-profile
+schema_version: 1
+
+device:
+  id: tektronix-dpo7354
+  label: Tektronix DPO7354
+  role: scope
+  vendor: Tektronix
+  model: DPO7354
+  profile_version: 1.1.0
+  source: "Transfer commands from AIO Control; XZERO and scales from the DPO7000 programmer manual; control commands from the tm_devices command reference (untested)"
+  notes: "To verify on the instrument once: WFMPRE:YOFF with RPBINARY (DC test signal) and the time of the first sample (WFMPRE:XZERO)."
+
+connection:
+  interface: visa
+  resource_template: "TCPIP::{host}::INSTR"
+  timeout_ms: 2000
+  idn_contains: "DPO7"
+  init: ["HEADER OFF"]    # answers without command echo; does not change the acquisition
+
+transfer_formats:
+  rp2:
+    label: "binary unsigned, 2 bytes (default, as before)"
+    commands: ["DATA:ENC RPBINARY", "DATA:WIDTH 2"]
+    decode: {type: binary_block, datatype: H, big_endian: true}
+  ri2:
+    label: "binary signed, 2 bytes"
+    commands: ["DATA:ENC RIBINARY", "DATA:WIDTH 2"]
+    decode: {type: binary_block, datatype: h, big_endian: true}
+  ascii:
+    label: "ASCII (slow, for debugging)"
+    commands: ["DATA:ENC ASCII", "DATA:WIDTH 2"]
+    decode: {type: float_list, separator: ","}
+default_transfer_format: rp2
+
+actions:
+  identify:
+    query: "*IDN?"
+    returns: {type: idn}
+  read_event_status:
+    query: "*ESR?"
+    returns: {type: int}
+    description: "Standard event status register; must be read before ALLEV? shows new events"
+  read_error:
+    query: "ALLEV?"
+    returns: {type: string}
+
+  select_channel:
+    write: "DATA:SOURCE {value}"
+    value:
+      type: choice
+      choices: [{command: CH1}, {command: CH2}, {command: CH3}, {command: CH4}]
+  set_data_start:
+    write: "DATA:START {value:d}"
+    value: {type: int, min: 1}
+  set_data_stop:
+    write: "DATA:STOP {value:d}"
+    value: {type: int, min: 1}
+  read_record_length:
+    query: "HORIZONTAL:RECORDLENGTH?"
+    returns: {type: int}
+  read_curve:
+    query: "CURVE?"
+    returns: {type: binary_block, datatype: H, big_endian: true}
+    timeout_ms: 10000
+    log: summary
+
+  read_y_multiplier:
+    query: "WFMPRE:YMULT?"
+    returns: {type: float, unit: V}
+  read_y_zero:
+    query: "WFMPRE:YZERO?"
+    returns: {type: float, unit: V}
+  read_y_offset:
+    query: "WFMPRE:YOFF?"
+    returns: {type: float}
+  read_x_increment:
+    query: "WFMPRE:XINCR?"
+    returns: {type: float, unit: s}
+  read_x_zero:
+    query: "WFMPRE:XZERO?"
+    returns: {type: float, unit: s}
+
+  read_time_scale:
+    query: "HORIZONTAL:MAIN:SCALE?"
+    returns: {type: float, unit: s}
+  read_channel_scale:
+    query: "{value}:SCALE?"
+    value:
+      type: choice
+      choices: [{command: CH1}, {command: CH2}, {command: CH3}, {command: CH4}]
+    returns: {type: float, unit: V}
+  read_trigger_level:
+    query: "TRIGGER:A:LEVEL?"
+    returns: {type: float, unit: V}
+
+  stop_acquisition:
+    description: "Used by the control panel and by the optional single-acquisition mode (off by default)"
+    write: "ACQUIRE:STATE STOP"
+  start_acquisition:
+    description: "Only used by the optional single-acquisition mode (off by default)"
+    write: "ACQUIRE:STATE RUN"
+
+  # ---------------------------------------------------------------- control (BETA, untested)
+  set_time_scale:
+    description: "Time per division. Read only on the instrument while its horizontal mode is MANUAL."
+    write: "HORIZONTAL:MODE:SCALE {value:.6e}"
+    value: {type: float, unit: s, min: 5.0e-11, max: 1000}
+    readback: get_time_scale
+    tolerance: {rel: 0.001}
+  get_time_scale:
+    query: "HORIZONTAL:MODE:SCALE?"
+    returns: {type: float, unit: s}
+  set_time_position:
+    description: "Position of the trigger point on the screen (0 = left edge, 100 = right edge)"
+    write: "HORIZONTAL:POSITION {value:g}"
+    value: {type: float, unit: "%", min: 0, max: 100}
+    readback: get_time_position
+    tolerance: {abs: 0.1}
+  get_time_position:
+    query: "HORIZONTAL:POSITION?"
+    returns: {type: float, unit: "%"}
+
+  set_trigger_source:
+    description: "Source of the edge trigger"
+    write: "TRIGGER:A:EDGE:SOURCE {value}"
+    value:
+      type: choice
+      choices: [{command: CH1}, {command: CH2}, {command: CH3}, {command: CH4}, {command: AUX}, {command: LINE}]
+    readback: get_trigger_source
+  get_trigger_source:
+    query: "TRIGGER:A:EDGE:SOURCE?"
+    returns: {type: choice, choices_from: set_trigger_source}
+  set_trigger_level:
+    write: "TRIGGER:A:LEVEL {value:.6g}"
+    value: {type: float, unit: V, min: -50, max: 50}
+    readback: get_trigger_level
+    tolerance: {abs: 0.005, rel: 0.02}
+  get_trigger_level:
+    query: "TRIGGER:A:LEVEL?"
+    returns: {type: float, unit: V}
+  set_trigger_slope:
+    write: "TRIGGER:A:EDGE:SLOPE {value}"
+    value:
+      type: choice
+      choices: [{command: RISE, label: rising}, {command: FALL, label: falling}, {command: EITHER, label: either}]
+    readback: get_trigger_slope
+  get_trigger_slope:
+    query: "TRIGGER:A:EDGE:SLOPE?"
+    returns: {type: choice, choices_from: set_trigger_slope}
+  set_trigger_mode:
+    description: "Auto: triggers by itself after a while; normal: waits for a trigger event"
+    write: "TRIGGER:A:MODE {value}"
+    value:
+      type: choice
+      choices: [{command: AUTO, label: auto}, {command: NORMAL, label: normal}]
+    readback: get_trigger_mode
+  get_trigger_mode:
+    query: "TRIGGER:A:MODE?"
+    returns: {type: choice, choices_from: set_trigger_mode}
+
+  set_acquisition_mode:
+    write: "ACQUIRE:MODE {value}"
+    value:
+      type: choice
+      choices: [{command: SAMPLE, label: sample}, {command: PEAKDETECT, label: peak detect}, {command: HIRES, label: high resolution}, {command: AVERAGE, label: average}]
+    readback: get_acquisition_mode
+  get_acquisition_mode:
+    query: "ACQUIRE:MODE?"
+    returns: {type: choice, choices_from: set_acquisition_mode}
+  set_averages:
+    description: "Number of acquisitions in the average mode"
+    write: "ACQUIRE:NUMAVG {value:d}"
+    value: {type: int, min: 2, max: 10240}
+    readback: get_averages
+  get_averages:
+    query: "ACQUIRE:NUMAVG?"
+    returns: {type: int}
+
+  set_channel_display:
+    write: "SELECT:{channel} {value}"
+    value: {type: bool, true_command: "ON", false_command: "OFF"}
+    readback: get_channel_display
+  get_channel_display:
+    query: "SELECT:{channel}?"
+    returns: {type: bool}
+  set_channel_scale:
+    write: "{channel}:SCALE {value:.6g}"
+    value: {type: float, unit: V, min: 0.001, max: 10}
+    readback: get_channel_scale
+    tolerance: {rel: 0.001}
+  get_channel_scale:
+    query: "{channel}:SCALE?"
+    returns: {type: float, unit: V}
+  set_channel_offset:
+    write: "{channel}:OFFSET {value:.6g}"
+    value: {type: float, unit: V, min: -50, max: 50}
+    readback: get_channel_offset
+    tolerance: {abs: 0.001, rel: 0.01}
+  get_channel_offset:
+    query: "{channel}:OFFSET?"
+    returns: {type: float, unit: V}
+  set_channel_position:
+    description: "Vertical position in divisions"
+    write: "{channel}:POSITION {value:g}"
+    value: {type: float, unit: div, min: -8, max: 8}
+    readback: get_channel_position
+    tolerance: {abs: 0.02}
+  get_channel_position:
+    query: "{channel}:POSITION?"
+    returns: {type: float, unit: div}
+  set_channel_coupling:
+    write: "{channel}:COUPLING {value}"
+    value:
+      type: choice
+      choices: [{command: DC}, {command: AC}, {command: GND}, {command: DCREJECT, label: DC reject}]
+    readback: get_channel_coupling
+  get_channel_coupling:
+    query: "{channel}:COUPLING?"
+    returns: {type: choice, choices_from: set_channel_coupling}
+
+  run_continuous:
+    write: "ACQUIRE:STOPAFTER RUNSTOP;:ACQUIRE:STATE RUN"
+  run_single:
+    description: "One acquisition, like the SINGLE key"
+    write: "ACQUIRE:STOPAFTER SEQUENCE;:ACQUIRE:STATE RUN"
+  force_trigger:
+    write: "TRIGGER FORCE"
+  get_acquisition_state:
+    query: "ACQUIRE:STATE?"
+    returns: {type: bool}

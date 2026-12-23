@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.env
+
+# Tools
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.import_linter_cache/
+.coverage
+htmlcov/
+
+# Editors / IDEs
+.vscode/
+.idea/
+.spyproject/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Never commit real measurement data, local settings or logs.
+# Example data lives in examples/ and is generated synthetically.
+*.npz
+*.npy
+!examples/**/*.npz
+!examples/**/*.npy
+*.partial/
+settings.json
+logs/
+local_data/
+
+# PyInstaller
+*.spec.bak

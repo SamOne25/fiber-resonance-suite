@@ -1,0 +1,80 @@
+# Fiber Resonance Suite device profile - Keysight 33500B function generator, channel 1
+# Commands as used by AIO Control (12/2026), plus output on/off and the error queue.
+schema: frsuite.device-profile
+schema_version: 1
+
+device:
+  id: keysight-33500b
+  label: Keysight 33500B (channel 1)
+  role: generator
+  vendor: Keysight
+  model: 33500B
+  profile_version: 1.1.0
+  source: "Frequency, pulse width, amplitude, offset from AIO Control; OUTP1 and SYST:ERR? from the 33500B programming guide"
+
+connection:
+  interface: visa
+  resource_template: "TCPIP0::{host}::inst0::INSTR"
+  timeout_ms: 5000
+  idn_contains: "335"
+
+timing:
+  command_delay_s: 0.0
+  readback_delay_s: 0.1    # AIO Control waited 0.1 s before reading back
+
+actions:
+  identify:
+    query: "*IDN?"
+    returns: {type: idn}
+  read_event_status:
+    query: "*ESR?"
+    returns: {type: int}
+    description: "Standard event status register: tells whether the last command was accepted"
+  read_error:
+    query: "SYST:ERR?"
+    returns: {type: string}
+
+  set_frequency:
+    write: "SOUR1:FREQ {value:.6f}"
+    value: {type: float, unit: Hz, min: 0.000001, max: 30000000}
+    readback: get_frequency
+    tolerance: {abs: 0.000002}
+  get_frequency:
+    query: "SOUR1:FREQ?"
+    returns: {type: float, unit: Hz}
+
+  set_pulse_width:
+    write: "SOUR1:PULS:WIDT {value:.9e}"
+    value: {type: float, unit: s, min: 0.000000016, max: 1000}
+    readback: get_pulse_width
+    tolerance: {rel: 0.000001, abs: 0.000000000001}
+  get_pulse_width:
+    query: "SOUR1:PULS:WIDT?"
+    returns: {type: float, unit: s}
+
+  set_amplitude:
+    write: "SOUR1:VOLT {value:.6g}"
+    value: {type: float, unit: V, min: 0.001, max: 10}
+    readback: get_amplitude
+    tolerance: {abs: 0.001}
+  get_amplitude:
+    query: "SOUR1:VOLT?"
+    returns: {type: float, unit: V}
+
+  set_offset:
+    write: "SOUR1:VOLT:OFFS {value:.6g}"
+    value: {type: float, unit: V, min: -5, max: 5}
+    readback: get_offset
+    tolerance: {abs: 0.001}
+  get_offset:
+    query: "SOUR1:VOLT:OFFS?"
+    returns: {type: float, unit: V}
+
+  set_output:
+    description: "Used by the instrument control panel, by sequences and by 'switch generator output off after abort'"
+    write: "OUTP1 {value}"
+    value: {type: bool, true_command: "ON", false_command: "OFF"}
+    readback: get_output
+  get_output:
+    query: "OUTP1?"
+    returns: {type: bool}

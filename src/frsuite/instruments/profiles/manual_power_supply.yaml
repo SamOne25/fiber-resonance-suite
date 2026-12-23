@@ -1,0 +1,20 @@
+# Fiber Resonance Suite device profile - lab power supply of the pulse driver (not remote controllable)
+# The program asks the user to set the value ("Please set ... to ... V") and stores it as manual.
+schema: frsuite.device-profile
+schema_version: 1
+
+device:
+  id: manual-power-supply
+  label: Lab power supply (manual)
+  role: manual
+  profile_version: 1.0.0
+
+manual_parameters:
+  - name: supply_voltage
+    label: Power supply voltage
+    unit: V
+    min: 0
+    max: 60
+    description: "Supply voltage of the pulse driver, set by hand"
+
+actions: {}

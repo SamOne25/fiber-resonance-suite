@@ -1,0 +1,139 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fiber-resonance-suite"
+dynamic = ["version"]
+description = "Measurement and analysis software for fiber Bragg gratings (FBG), fiber lasers and fiber sensors with an optical spectrum analyzer, function generator and oscilloscope."
+readme = "README.md"
+license = "PolyForm-Noncommercial-1.0.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "Fiber Resonance Suite contributors" }]
+keywords = ["fiber bragg grating", "FBG", "fiber laser", "fiber sensor", "optical spectrum analyzer", "SCPI", "laboratory", "photonics"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Typing :: Typed",
+]
+# The core (data model, file IO, analysis) only needs NumPy and SciPy.
+# Everything else is optional, so the analysis can be used as a plain library.
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+]
+
+[project.optional-dependencies]
+instruments = ["pyvisa>=1.13", "pyvisa-py>=0.7", "PyYAML>=6.0", "jsonschema>=4.20"]
+gui = ["PySide6>=6.6", "pyqtgraph>=0.13", "matplotlib>=3.8"]
+excel = ["openpyxl>=3.1"]
+measure = ["fiber-resonance-suite[instruments,gui]"]
+analyze = ["fiber-resonance-suite[gui,excel]"]
+all = ["fiber-resonance-suite[measure,analyze]"]
+dev = [
+    "fiber-resonance-suite[all]",
+    "pytest>=8.0",
+    "pytest-qt>=4.4",
+    "ruff>=0.6",
+    "mypy>=1.10",
+    "import-linter>=2.0",
+]
+
+[project.scripts]
+frsuite = "frsuite.__main__:main"
+
+[project.urls]
+Documentation = "https://github.com/SamOne25/fiber-resonance-suite/tree/main/docs"
+Source = "https://github.com/SamOne25/fiber-resonance-suite"
+Issues = "https://github.com/SamOne25/fiber-resonance-suite/issues"
+
+[tool.hatch.version]
+path = "src/frsuite/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/frsuite"]
+
+# the documents are shown in the help panel of the program (gui_common.help_panel)
+[tool.hatch.build.targets.wheel.force-include]
+"docs" = "frsuite/docs"
+
+# --------------------------------------------------------------------------- tests
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "gui: tests that need a Qt display",
+    "hardware: tests that need real instruments (never run in CI)",
+    "local_data: tests that need real measurement files (path in FRSUITE_LOCAL_DATA)",
+]
+
+# --------------------------------------------------------------------------- lint
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "D", "N", "RUF", "PT"]
+ignore = ["D105", "D107", "RUF001", "RUF002", "RUF003"]  # physics symbols (σ, λ, −, ×) are intended
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.isort]
+known-first-party = ["frsuite"]
+known-local-folder = ["synthetic", "test_model", "test_analysis", "conftest"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["frsuite.io.export_csv.CsvFormat"]  # frozen dataclass
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+# plan subclasses implement the documented methods of the Plan base class
+"src/frsuite/acquisition/plan.py" = ["D102"]
+
+# --------------------------------------------------------------------------- typing
+[tool.mypy]
+strict = true
+files = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["scipy", "scipy.*", "yaml", "jsonschema", "jsonschema.*", "pyvisa", "pyvisa.*", "pyqtgraph", "pyqtgraph.*", "openpyxl", "openpyxl.*"]
+ignore_missing_imports = true
+
+# --------------------------------------------------------------------------- layering
+# Enforces the architecture (docs/architecture.md). Run with: lint-imports
+[tool.importlinter]
+root_package = "frsuite"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Layers: apps > gui_common > acquisition > instruments/analysis/io > core"
+type = "layers"
+layers = [
+    "frsuite.apps",
+    "frsuite.gui_common",
+    "frsuite.acquisition",
+    "frsuite.instruments | frsuite.analysis | frsuite.io",
+    "frsuite.core",
+]
+
+[[tool.importlinter.contracts]]
+name = "The core packages never import Qt or plotting libraries"
+type = "forbidden"
+source_modules = [
+    "frsuite.core",
+    "frsuite.io",
+    "frsuite.analysis",
+    "frsuite.instruments",
+    "frsuite.acquisition",
+]
+forbidden_modules = ["PySide6", "pyqtgraph", "matplotlib"]
