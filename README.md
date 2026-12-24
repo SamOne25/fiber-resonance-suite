@@ -4,11 +4,12 @@
 software for setups with an optical spectrum analyzer (OSA), a function generator and an
 oscilloscope.
 
-> **Status: early development (stage 8 of 9).** Data model, file IO (current and legacy formats,
+> **Status: beta.** Some of the newer functions have only been tested with simulated instruments
+> so far. Data model, file IO (current and legacy formats,
 > crash-safe journal), the complete analysis library, the instrument layer (device profiles,
 > VISA, simulated instruments, SCPI console), the measurement engine, the measurement GUI, the
 > analysis GUI and the built-in help (two-level tooltips, help panel with search, "How was this
-> calculated?") are done; the first release follows. See the
+> calculated?") are done. See the
 > [user guide](docs/user_guide.md), the [developer guide](docs/developer_guide.md) and
 > [`docs/decisions.md`](docs/decisions.md) for the design decisions and the roadmap.
 
