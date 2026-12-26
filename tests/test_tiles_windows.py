@@ -10,7 +10,7 @@ import pytest
 from frsuite.acquisition.plan import FrequencyScanPlan, PlanError
 
 pytest.importorskip("PySide6")
-from PySide6.QtCore import QEvent, QPoint, QPointF, QSize, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
 
@@ -86,9 +86,11 @@ def test_data_button_shows_the_state_at_the_start(start) -> None:  # type: ignor
     assert again.analysis.data_btn.isChecked()
 
 
-def test_title_moves_all_tabs(qtbot, start) -> None:  # type: ignore[no-untyped-def]
+def test_title_moves_all_tabs(qtbot, start, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     page = start().analysis.dtscan
     tiles = page.panels
+    # the screen of the tests is smaller than the main window
+    monkeypatch.setattr(tiles, "_on_screen", lambda rect: rect)
     before = _tabs(page)
     top = tiles.places[0]
     tiles.bring("length")
@@ -125,6 +127,13 @@ def test_title_moves_all_tabs(qtbot, start) -> None:  # type: ignore[no-untyped-
     assert len(right.keys) == 4
     page.reset_layout()
     assert _tabs(page) == before
+
+
+def test_window_of_a_missing_screen(start) -> None:  # type: ignore[no-untyped-def]
+    tiles = start().analysis.dtscan.panels
+    tiles.undock("heat", at=QRect(9000, 9000, 500, 300))
+    window = tiles.windows[0]
+    assert window.screen().availableGeometry().contains(window.geometry().center())
 
 
 def test_tab_moves_alone(qtbot, start) -> None:  # type: ignore[no-untyped-def]
