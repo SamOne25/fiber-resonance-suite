@@ -220,11 +220,11 @@ def test_context_help_finds_every_view(window) -> None:  # type: ignore[no-untyp
     panel = window.help_panel
     for doc, heading, after in CONTEXT_HELP.values():
         assert panel.show_topic(doc, heading, after), heading
-    # F1 on the analysis view "Frequency scan" goes to the analysis chapter, not to measuring
-    window.show_analysis_page(2)
+    # F1 on the analysis view "Plot builder" goes to the analysis chapter, not to measuring
+    window.show_analysis_page([p.title for p in window.analysis.pages].index("Plot builder"))
     assert window.context_help()
     block = panel.view.textCursor().block()
-    assert block.text() == "Frequency scan"
+    assert block.text() == "Plot builder"
     analysing = panel.view.document().find("Analysing")
     assert block.position() > analysing.position()
     window.tabs.setCurrentWidget(window.measure)
@@ -250,7 +250,7 @@ def test_help_search_lists_sections(window, qtbot) -> None:  # type: ignore[no-u
     panel._clicked(item)
     assert panel.current_doc.endswith(".md")
     panel.search.setText("")
-    assert panel.toc.topLevelItemCount() == 9  # one entry per document
+    assert panel.toc.topLevelItemCount() == 10  # one entry per document
 
 
 @pytest.mark.gui
@@ -279,6 +279,53 @@ def test_calculation_dialog(window, tmp_path: Path) -> None:  # type: ignore[no-
     assert window.help_panel.view.textCursor().block().text().startswith("4. Spectrum evaluation")
     dlg.close()
     # the peak view shows the same explanation
-    window.show_analysis_page(1)
+    peak = titles.index("Peak / line width")
+    window.show_analysis_page(peak)
     window.analysis.refresh_current()
-    assert "Pulse energy and peak power" in window.analysis.pages[1].log.toPlainText()
+    assert "Pulse energy and peak power" in window.analysis.pages[peak].log.toPlainText()
+
+
+@pytest.mark.gui
+def test_every_plot_is_explained(qtbot, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    """Each plot has a "?" and each section of plots.md belongs to a plot or table."""
+    import pyqtgraph as pg
+
+    from frsuite.apps.suite.main_window import MainWindow
+    from frsuite.core.settings import Settings
+    from frsuite.gui_common.help_panel import parse_sections, slug
+    from frsuite.gui_common.plot_help import PLOTS_DOC, PlotHelpButton, plot_topics
+
+    w = MainWindow(Settings(tmp_path / "settings.json"), show_startup_hints=False)
+    qtbot.addWidget(w)
+    without = [
+        p
+        for p in w.findChildren(pg.PlotWidget)
+        if not p.findChildren(PlotHelpButton) and type(p.parent()).__name__ != "Tile"
+    ]
+    assert without == []
+    topics = set(plot_topics(w)) | {t for p in w.analysis.pages for t in p.extra_topics}
+    sections = parse_sections(PLOTS_DOC, (DOCS / PLOTS_DOC).read_text("utf-8"))
+    group = ""
+    explained = set()
+    for s in sections:
+        if s.level == 2:
+            group = s.title
+        elif s.level == 3 and group != "Basics":
+            explained.add(s.title)
+    assert topics == explained
+    # the button finds exactly its section, the dialog links to the plots of the view
+    for button in w.findChildren(PlotHelpButton):
+        assert button.open_help()
+        assert w.help_panel.current_doc == PLOTS_DOC
+        assert w.help_panel.view.textCursor().block().text() == button.topic
+    dlg = w.analysis.explain_dialog()
+    assert "Spectrum heatmap (FreqScan)" in dlg.browser.toPlainText()
+    dlg.close()
+    # links inside the documents
+    known = {
+        name: {slug(s.title) for s in parse_sections(name, (DOCS / name).read_text("utf-8"))}
+        for name in (PLOTS_DOC, "calculations.md", "user_guide.md")
+    }
+    for doc, anchor in re.findall(r"\]\(([\w.]*)#([^)]+)\)", (DOCS / PLOTS_DOC).read_text("utf-8")):
+        titles = known[doc or PLOTS_DOC]
+        assert any(t.startswith(anchor) for t in titles), anchor

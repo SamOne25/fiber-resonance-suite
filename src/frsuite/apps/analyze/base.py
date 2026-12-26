@@ -13,7 +13,10 @@ from PySide6.QtWidgets import QAbstractItemView, QTableWidget, QTableWidgetItem,
 
 from frsuite.apps.analyze.compute import AnalysisParams, SweepRef
 from frsuite.apps.analyze.explain import Explanation
+from frsuite.gui_common.plot_help import plot_topics
 from frsuite.io import MeasurementFile
+from frsuite.io.range_kinds import KindList
+from frsuite.io.saved_analysis import AnalysisStore
 
 __all__ = ["AnalysisContext", "AnalysisPage", "ResultTable", "fmt", "selected_files"]
 
@@ -43,8 +46,30 @@ class AnalysisContext(Protocol):
         ...
 
     @property
+    def store(self) -> AnalysisStore:
+        """Marks and settings stored beside the measurements."""
+        ...
+
+    @property
+    def kinds(self) -> KindList:
+        """Categories of marked ranges."""
+        ...
+
+    def set_params(self, params: AnalysisParams) -> None:
+        """Use other analysis parameters (in all views)."""
+        ...
+
+    def notify(self, level: str, text: str) -> None:
+        """Show a message (``info``, ``success``, ``warning`` or ``error``)."""
+        ...
+
+    @property
     def decimal(self) -> str:
         """Decimal separator for copied numbers."""
+        ...
+
+    def compare(self, refs: Sequence[SweepRef], kind: str | None = None) -> None:
+        """Add sweeps to *Compare sweeps*; with ``kind`` the list is opened with these curves."""
         ...
 
     def show_help(self, doc: str, anchor: str = "") -> None:
@@ -94,11 +119,17 @@ class AnalysisPage(QWidget):
     """Formula of the view."""
     explain_doc = ""
     """Chapter of the calculation reference (key of ``explain.DOC_CHAPTERS``)."""
+    extra_topics: tuple[str, ...] = ()
+    """Sections of ``docs/plots.md`` about tables (plots have a "?" button)."""
 
     def __init__(self, ctx: AnalysisContext, parent: QWidget | None = None) -> None:
         """Create the page."""
         super().__init__(parent)
         self.ctx = ctx
+
+    def help_topics(self) -> list[str]:
+        """Sections of ``docs/plots.md`` about the plots and tables of this view."""
+        return [*plot_topics(self), *self.extra_topics]
 
     def refresh(self) -> None:
         """Recompute and redraw."""

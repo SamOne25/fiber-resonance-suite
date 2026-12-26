@@ -2,7 +2,8 @@
 
 This guide explains how to measure and analyse with Fiber Resonance Suite. It is also shown inside the
 program: **Help → User guide**, or **F1** for the part that belongs to the visible tab or view.
-How every number is calculated is described in [Calculations](calculations.md).
+Every plot is explained in [Plots explained](plots.md), every formula in
+[Calculations](calculations.md).
 
 ## Getting started
 
@@ -46,13 +47,13 @@ There are three ways to start, and `--demo` and `--legacy` can be combined:
 - **Demo** (`frsuite --demo`): simulated instruments, see above.
 - **Legacy** (`frsuite --legacy`): old files from AIO Control are read as well and their known
   defects corrected (missing metadata or scope channels, −120-dBm placeholders, sweeps of
-  different length ...); the window title says *legacy mode*. The FreqScan view then also
+  different length ...); the window title says *legacy mode*. The view *FreqScan* then also
   offers *Frequency table ...* for old scans without a frequency per sweep.
 
 ### Beta status and reporting problems
 
 Fiber Resonance Suite is still in development and may contain errors. Functions marked **BETA** have only been
-tested with simulated instruments: *Instrument control* with the oscilloscope settings, the
+tested with simulated instruments: *Instruments → Operate* with the oscilloscope settings, the
 *adaptive* frequency scan and *Sequences*. Please check important values on the instrument.
 
 If something does not work, please report it: *Help → Report a problem* shows a text with the
@@ -83,14 +84,18 @@ folder, the notification bar offers to resume it or to save it as it is (see
 
 ## The window
 
-- **Tabs** in the middle: *Overview*, *Measurement*, *Instrument control* and
-  *Analysis*.
-- **Panels** around them: Data, File browser, Measurement settings, Measurement modes, Scope,
-  Instruments, Analysis parameters, SCPI console, Profile editor, Log and Help. Every panel can
-  be moved by its title, undocked into its own window (double-click the title) and docked back.
-  *View → Panels* shows hidden panels.
-- **Layouts**: *View → Layouts* saves the arrangement under a name; the last layout is
-  restored at the next start; *Reset layout* returns to the default.
+- **Tabs** in the middle: *Overview*, *Measurement* and *Analysis*.
+- **Panels** around them: Measurement settings, Measurement modes, Data, File browser, Analysis
+  parameters, Scope, SCPI console, Profile editor, Log and Help. **Every tab has its own set**:
+  *Measurement* starts with settings and modes, *Analysis* with Data and File browser, *Overview*
+  with nothing around it. What you open, close or move belongs to the visible tab and is kept
+  for the next start. *View → Panels* shows hidden panels.
+- Every panel can be moved by its title, undocked into its own window (double-click the title)
+  and docked back.
+- **Instruments**: the button in the upper right corner shows how many instruments are connected
+  (e.g. *2/3*). It opens a window to connect and to operate them; click again to close it.
+- **Layouts**: *View → Layouts* saves the arrangement under a name; *Reset layout* returns to the
+  default of all tabs.
 - **Notification bar** above the tabs: warnings and errors that do not need an immediate
   answer, often with a button (e.g. *Test in console*). Close a message with ×.
 - **Performance mode** (*View*): fewer plot updates, decimated curves, no live evaluation
@@ -112,7 +117,8 @@ folder, the notification bar offers to resume it or to save it as it is (see
 
 ## Instruments
 
-Open *Tools → Instruments*. Each **role** (OSA, generator, scope, manual devices) has:
+Press *Instruments* in the upper right corner (or *Tools → Instruments*) and choose *Connect*.
+Each **role** (OSA, generator, scope, manual devices) has:
 
 - a **profile** - a YAML file that describes the instrument's commands, units, ranges and
   read-backs. Shipped profiles: Anritsu MS9740A (OSA), Keysight 33500B (generator), Tektronix
@@ -195,8 +201,8 @@ of the message.
 
 ## Instrument control
 
-*(beta)* The tab *Instrument control* sets the function generator, the OSA and the oscilloscope
-like their front panels, outside measurements.
+*(beta)* *Instruments → Operate* sets the function generator, the OSA and the oscilloscope like
+their front panels, outside measurements. The window can stay open beside any tab.
 
 - **Read** shows the values in effect, **Send changes** sends only the fields you changed and reads
   them back. A field with a **red** frame was rejected. **Orange** means that the instrument uses
@@ -208,7 +214,7 @@ like their front panels, outside measurements.
   of the instrument. The traces below are those of the *Scope* panel (channels marked *record*).
 - **Function generator**: frequency, pulse width, amplitude, offset and output on/off.
 
-While a measurement runs, the tab is locked. If the oscilloscope is stopped when a measurement
+While a measurement runs, it is locked. If the oscilloscope is stopped when a measurement
 starts, a message warns that every sweep would store the same trace.
 
 ## Overview
@@ -434,15 +440,217 @@ with a preview of the metadata). All formats are read: the current files, older 
 files and the single spectra of the first version. What had to be adapted while reading an old file is
 listed in the load notes of the *Data* panel.
 
-The **Data** panel lists the opened files and their sweeps. **Select sweeps there** - every
-analysis view works on the selection. Only the visible view is recalculated; results are kept
-per parameter set, so switching back is instant.
+The **?** in the corner of a plot explains it: what is drawn, how it is calculated or fitted and its
+limits. All explanations are in [Plots explained](plots.md).
 
-The **Analysis parameters** panel holds everything that influences a result: peak method,
+The analysis has four tabs:
+
+| Tab | For |
+|---|---|
+| **FreqScan** | one frequency scan as tiles |
+| **ParamScan** | one parameter scan as tiles; what they show follows from the scanned setting. Also for single and repeated sweeps |
+| **Compare** | *Compare sweeps*, *Plot builder*, *Scan values*, *Trend / threshold*, *Compare files* |
+| **Tools** | *View*, *Peak / line width*, *FBG finder*, *Hop / A-B comparison* |
+
+The **Data** panel lists the opened files and their sweeps. The first two tabs show the
+measurement selected there and offer all opened ones of their kind; most views under *Compare*
+and *Tools* work on the **selected sweeps**. Only the visible view is recalculated; results are kept
+per parameter set, so switching back is instant. The button *Data* hides the list, so that the plots get
+the whole width.
+
+**Right click**
+
+- on sweeps or files in the *Data* panel: *Add to Compare*, export as CSV, close the file.
+- on a plot of *FreqScan* or *ParamScan*: *Compare all sweeps* opens [Compare sweeps](#compare-sweeps) with
+  this curve (spectrum, photodiode) of every sweep, *Add this sweep to Compare* adds the one shown.
+
+**Play** below the tiles of *FreqScan* and *ParamScan* runs through the sweeps in the order of the x axis;
+the slider goes to any of them. Choose the speed beside it, *Repeat* starts again at the end.
+
+The **Analysis parameters** panel (button *Parameters ...*) holds everything that influences a result: peak method,
 detection limit, line width level and method, baseline and exclusion zone, RBW handling, lasing
 thresholds, group index, resonator type, dispersion, harmonics, pulse level and shape, current
 resistor. Every change applies to all views at once and is stored. *Defaults* restores the
 values of the previous viewer. Every parameter has an extended tooltip with its formula.
+
+### FreqScan
+
+One frequency scan of a pulsed FBG laser over the **time offset per round trip**
+Δt = (f − f_ref) / (f_ref · f0) (positive = higher frequency = shorter round trip; *x axis*
+can show the path length ΔL = Δt · c / (2 · 1.468), 1 ns ≈ 0.102 m, or the generator frequency f instead). Only for looking
+at the data, nothing is rated. The header shows measurement, N, f0, number of sweeps, voltage,
+pulse width, span, RBW, point spacing and the setup.
+
+- **Grating bands** (found automatically or typed in; ± 0.6 nm, at least 3 points): peak per sweep at full OSA
+  resolution. A sweep **lases** if its band peak is ≥ ref + 10 dB (ref = 20th percentile of the
+  band peak = ASE reflection without lasing). Empty sweeps (≤ −110 dBm) are ignored.
+- **f_ref** = frequency of the strongest lasing sweep of the *Reference band* (default: the
+  strongest band). N = round(f_ref / b) with b from the fiber length or from your own base
+  frequencies (the one with the smaller remainder); f0 = f_ref / N.
+- **Arrangement**: four plots at a time, the others are tabs behind them. Left the strongest peak over
+  frequency and exactly below it the peak level (same sweeps above each other), right the spectrum of the
+  chosen sweep and the peak wavelength.
+- **Tiles** (each switched on/off under *Tiles*): spectrum heatmap, peak wavelength per band
+  (large points = lasing, size grows with the level above the threshold; *Δλ to strongest
+  sweep* shows only lasing points relative to the band's strongest sweep), peak level per band
+  with the dashed threshold, photodiode heatmap (CH3 on a 1-ns grid around the pulse; *Deviation
+  from median pulse* in blue/white/red), spectrum and photodiode/driver of the chosen sweep
+  (*Strongest sweep in grey* behind). A line at Δt = 0; the *markers* (see below) only if *Markers* is ticked. The driver
+  (CH2, dashed) is drawn on the photodiode axis with **one fixed scale for all sweeps**, so its
+  height only changes if the real driver pulse changes.
+- **Does the peak wavelength really jump?** Above the tile *Peak wavelength*: choose **CWL** (centre of the
+  line at −3 dB) instead of the highest point, one **Grating** to zoom in, and tick **RBW and points** to see the
+  measured wavelengths, the RBW and how many jumps are within the resolution.
+- **Mean of all sweeps** above the tile *Sweep photodiode* adds the average pulse to compare with.
+- **Options** that concern one plot stand above that plot; above all tiles is only what concerns several.
+- **Spectrum heatmap**: *x axis* above it switches between the axis of the other plots and the **fiber length**
+  (also dispersion-corrected).
+- The spectrum heatmap shows in every pixel the **highest level** of the points behind it, so
+  narrow peaks stay visible in a small window (the noise looks a little brighter). Zoom in for
+  single points.
+- A **thin pale line** in the peak level plot bridges sweeps without a measured level in that band
+  (all points at the empty value of the OSA, ≤ −110 dBm); only the strong line is measured.
+- **Arrange**: the view has four places. Drag a **title** to move everything in that place with all its tabs,
+  or a single **tab** to move only this tile. While you drag, every place shows a drop area: *Place here*
+  (empty place) or *Add as tab*. Dropped anywhere else, it becomes an **own window**, also on a second screen;
+  ⧉ and a double click do the same. Such a window can be dragged back onto a drop area, or press
+  **Back to its place**. An empty place is not shown, its neighbour takes the room. The arrangement is kept
+  for the next start; *Reset layout* restores the first one.
+- **Colours** above each heatmap chooses its colour map (viridis, inferno, plasma, magma, cividis, turbo,
+  grey, white-red, blue-white-red). The deviation view always uses blue/white/red.
+- **Mouse**: moving over the scan plots chooses the nearest sweep (cursor in all plots,
+  info line with f, Δt, peak and every band). A click keeps the sweep, a second click releases it.
+- **All scans** (tab at the bottom right): one row per opened frequency scan; bars = lasing ranges of
+  every grating relative to its own main window (gaps up to max(3 steps, 1.5 ns) bridged,
+  single sweeps dropped), dark background = scanned range. Sort by date or pulse width. A click
+  on a row opens that scan, a click on a bar also its strongest sweep in that range.
+- **Mark area** (tab beside *Peak level*, or the button *Mark area*): the one place where ranges are marked and
+  markers are set; the other plots only show them. **Background** chooses the plot behind the marks: peak level,
+  peak wavelength, spectrum or photodiode heatmap, each with the options of its own tile. The left mouse button
+  has four tools:
+  - *Mark range*: choose a category (coloured buttons or the keys 1 to 9) and drag across the sweeps; the range ends
+    at the outermost sweeps in it. Click a range to select it, then move its edges. *Categories ...* adds own
+    categories with name and colour; they are kept in the program. Ranges of a removed category keep its name.
+  - *Set marker*: a click puts the chosen marker there (the middle mouse button always does).
+  - *Distance*: drag from line A to line B, or click twice; the lines can be moved. The list **Distance** shows the
+    difference in Hz, in ns and in m, and what changes in the strongest peak between the nearest sweeps. *A* and *B*
+    can also be put on two marked ranges: on the middle, the strongest sweep or the edges that face each other.
+    With two or more ranges the tool starts with the last two. The distance is part of the results export.
+  - *Choose sweep*: click and drag work like in the other plots.
+
+  The list **Ranges** changes the kind, the limits and a note; *Remove* deletes the range. The list **Markers** shows
+  name, Δt and ΔL; double-click to change them. The results export gets a column *marked*.
+- **Saved with the measurement**: ranges are stored at once, *Save analysis* also stores the settings of this
+  view (setup parameters, axis, options, analysis parameters). Both lie in `<name>.analysis.json` beside the
+  measurement, whose file is never changed, and are used again when it is opened. Other measurements keep the
+  general settings. The arrow beside the button removes the saved settings or takes over the saved analysis
+  parameters, which are never changed by opening a file.
+- **Length map**: every frequency as the fiber length that resonates there. The **harmonic n** comes from the
+  analysis parameters (*auto*) or is typed in. *Dispersion-corrected length* shows L_DS instead of L.
+- **Gratings** for the length map: the bands of this view, or under *Setup parameters* nominal wavelengths (e.g.
+  `1545; 1550; 1555`) with a window; every grating gets the strongest point within ± window/2.
+- In *Strongest peak over frequency* a **click** pins the spectrum of a point (click again to release),
+  **Ctrl+click** sets the reference length L_ref, **Shift+click** hides a grating (*Show all*
+  shows it again); all three also in the right-click menu. A dashed line shows f and L at the mouse; *Markers A/B (ΔL)* adds two movable
+  markers with L_A, L_B, ΔL and the distance to every grating, also in the results export.
+- **Setup parameters** (tick the box): preset *Generic* (gratings found automatically, harmonic
+  from the fiber length of the measurement, no markers; default), *My setup* (your own values,
+  stored with *Save as my setup* in the user configuration folder; default in legacy mode once
+  stored) or *Custom*: bands, band width, lasing margin and percentile, harmonic from base
+  frequencies / fiber length / manual N, n_g and **markers**.
+- **Markers (points of interest)**: optional dashed lines with a name for features of your
+  own setup (reflector, splice, second cavity ...): `name = value ns` (Δt) or `name = value m`
+  (path length ΔL, Δt = k · ΔL · n_g / c), drawn if *Markers* above the tiles is ticked, separated by `;`, `±` for both sides. Example:
+  `splice = 30 ns; reflector = ±3 m`. Empty = only the line at Δt = 0. A marker can depend on one before it:
+  `half reflector = 1/2 * reflector`.
+- **Set markers with the mouse** in the *Mark area* (without markers: a new one and one at half its distance).
+  Dependent markers follow, also those whose name contains the name of the moved one (*half reflector* and
+  *reflector*). The values stand in the setup parameters; keep them with
+  *Save analysis* (this measurement) or *Save as my setup* (all).
+- Legacy mode, files without a frequency per sweep: *Frequency table ...* reads one frequency per line in
+  sweep order; without frequencies the x axis is the sweep number.
+- Steps of the peak wavelength by one point spacing are at the resolution limit; two lines can
+  only be separated about one RBW apart.
+
+### ParamScan and single spectra
+
+One measurement sweep by sweep, over the setting that was varied. The program finds this setting
+in the file (frequency, pulse width, supply voltage, OSA resolution ...). If several settings change,
+choose one under *x axis*; *Sweep number* always works. Generator frequencies that are multiples of
+each other (2000, 4000, 8000 Hz ...) are drawn with the same distance per doubling.
+
+- **Overview** (left): one row per measurement, one cell per sweep, coloured by the highest level.
+  Parameter scans are grouped by the kind of scan; single spectra stand below, one row per day. A
+  click opens the measurement and keeps the sweep.
+- **Kind of scan**: detected from the setting that varies and shown above the overview; a message says what was
+  found. Change it there or by right click on a row; the choice is stored in `<name>.analysis.json` beside the
+  measurement. The kind brings the suitable tiles to the front and sets their options:
+  - *Threshold measurement* (supply voltage): total power in nW with a proposal for the **threshold**; move the
+    edges of the red area to choose other points.
+  - *Pulse length comparison* (pulse width): photodiode pulses of all sweeps, level and line width.
+  - *Harmonics* (frequencies that are multiples of each other): level per doubling and spectra.
+  - *OSA resolution*: level and line width with the RBW as a dashed line.
+  - *Other setting*: the tiles stay as they are.
+- **Tiles**: highest level (or total power, dBm or nW), spectrum heatmap, peak wavelength and peak
+  level per grating band, all spectra with the chosen one strong, photodiode and driver, photodiode
+  heatmap, line width, values of every sweep. *Tiles* switches them on and off; they can be moved like in
+  *FreqScan*.
+- A sweep has a **line** if its highest point is at least 10 dB above the median of the
+  spectrum: filled points. Without a line the points are open.
+- The **header** names the first value with a line and the strongest sweep, for a harmonic series
+  also the change of the level per doubling.
+- **Mouse**: moving chooses the nearest sweep in all tiles, a click keeps it, a second click
+  releases it.
+- **Compare with** draws a second measurement in pink. For the chosen sweep the one with the nearest
+  value of the same setting is used.
+- *Δλ to strongest sweep* shows small shifts; the grey lines are ± one point spacing, the orange
+  ones ± half the RBW. Smaller changes cannot be told from the resolution of the OSA.
+
+### Compare sweeps
+
+A list of sweeps from any opened measurements, drawn over each other or one after the other.
+
+- **Add**: right click in the *Data* panel or on a plot (see above), or *Add selected sweeps*.
+- **Tick** the sweeps to be drawn. *Ticked sweeps on top of each other* off = only the current one.
+- The chosen line of the list is the **current sweep**, drawn on top. Step with the arrow keys, the slider
+  or *Play*.
+- *Remove* (or Del) takes the chosen lines out, *Clear* empties the list. The files stay as they are.
+- *Show* switches between spectra, photodiode and driver for the same sweeps.
+- *To the plot builder* takes the ticked sweeps over for a figure with your own labels and ranges.
+
+### Plot builder
+
+Puts sweeps of any measurements into one plot.
+
+1. Choose what to show: spectra, photodiode, driver, or **values** (any result over any setting,
+   one curve per measurement).
+2. *Add measurement*, or select sweeps in the *Data* panel and press *Add selected sweeps*. Each row
+   is one measurement. **Sweeps** takes numbers and ranges: `2-3`, `1, 4-6`, `all`. **Draw** shows
+   each sweep, their mean (averaged in mW) or their maximum.
+3. Title, axis names, **range** from / to, legend text per row (empty = name and varied value),
+   place of the legend, colour (double-click), grid, lines and points.
+4. To lay curves over each other use *Normalize to the maximum* and *Shift per curve* (every
+   curve against the one before).
+
+The table below reads every curve **inside the x range**: position and height of the maximum, width
+at half height and the difference to the first curve. Set the range around one line to compare just
+that line.
+
+*Export figure ...* saves the plot as PNG, PDF or SVG with these labels. *Save plot ...* stores the
+settings (not the data), *Open plot ...* brings them back; the measurements have to be opened.
+
+### Scan values
+
+One row per measurement and grating, to compare frequencies, wavelengths and levels between scans.
+
+- **Frequency scans**: frequency of the strongest sweep, f0, fiber length, range of the lasing
+  sweeps, wavelength and level.
+- **Parameter scans** and **single spectra**: varied setting, value with the highest level, first
+  value with a line, wavelength and level.
+- **Differences to** a measurement adds Δf, Δf0, ΔL, Δλ and Δ level. Only the same grating is
+  compared (bands less than 0.6 nm apart).
+- **Draw** shows one column over the measurements. *Only selected measurements* limits the table to
+  the selection in the *Data* panel. *Export results ...* saves the table.
 
 ### View
 
@@ -472,79 +680,6 @@ fiber length (or another way to find the harmonic) and gratings that are the mir
 resonator. The table marks gratings whose distance is smaller than the range: for a long fiber
 the resonance window is often wider than the distance of neighbouring gratings, and the
 dispersion parameter D in the analysis parameters matters. Then only trust the wavelengths.
-
-### Temperature / strain
-
-Follows every grating over the selected sweeps and converts its peak shift into temperature or
-strain. Without a calibration the typical sensitivity of silica fiber is used and the value is the
-change since the first selected sweep.
-
-- **Calibration** table: quantity, sensitivity K₁ (and K₂ for a parabola), reference wavelength
-  λ₀ and the value there. Empty λ₀ = first selected sweep. Double-click to change a value.
-- **Calibrate from known values …**: select the sweeps of a calibration run, type the known
-  temperature or strain of each sweep (or paste a column) and save the fit.
-- Calibrations are stored and used again for gratings within 2 nm, also in the reports.
-- One grating cannot tell temperature and strain apart: the other one must stay constant.
-
-### Frequency scan
-
-For frequency scan files: the **peak scan** over f_GF = f / n, the **length map** (raw L or
-dispersion-corrected L_DS), a **heatmap** of all spectra over wavelength and length, and the
-**crosstalk** table.
-
-- The **harmonic n** comes from the analysis parameters (*auto*) or is typed in.
-- **Gratings**: type the nominal wavelengths (e.g. `1545; 1550; 1555`) and a window, then
-  *Detect gratings*. Every grating gets the strongest point within ± window/2.
-- **Mouse**: click a point to pin its spectrum below (click again to release), **Ctrl+click**
-  sets the reference length L_ref, **Shift+click** hides a grating (*Show all* shows it again).
-- **Distance readout**: a dashed line follows the mouse and shows f and L. *Markers A/B (ΔL)*
-  shows two movable markers with L_A, L_B, ΔL and the distance to every grating; the values go
-  into the results export.
-
-### FreqScan view
-
-One frequency scan of a pulsed FBG laser over the **time offset per round trip**
-Δt = (f − f_ref) / (f_ref · f0) (positive = higher frequency = shorter round trip; *x axis*
-can show the path length ΔL = Δt · c / (2 · 1.468) instead, 1 ns ≈ 0.102 m). Only for looking
-at the data, nothing is rated. The header shows measurement, N, f0, number of sweeps, voltage,
-pulse width, span, RBW, point spacing and the setup.
-
-- **Grating bands** (found automatically or typed in; ± 0.6 nm, at least 3 points): peak per sweep at full OSA
-  resolution. A sweep **lases** if its band peak is ≥ ref + 10 dB (ref = 20th percentile of the
-  band peak = ASE reflection without lasing). Empty sweeps (≤ −110 dBm) are ignored.
-- **f_ref** = frequency of the strongest lasing sweep of the *Reference band* (default: the
-  strongest band). N = round(f_ref / b) with b from the fiber length or from your own base
-  frequencies (the one with the smaller remainder); f0 = f_ref / N.
-- **Plots** (each switched on/off under *Show*): spectrum heatmap, peak wavelength per band
-  (large points = lasing, size grows with the level above the threshold; *Δλ to strongest
-  sweep* shows only lasing points relative to the band's strongest sweep), peak level per band
-  with the dashed threshold, photodiode heatmap (CH3 on a 1-ns grid around the pulse; *Deviation
-  from median pulse* in blue/white/red), spectrum and photodiode/driver of the chosen sweep
-  (*Strongest sweep in grey* behind). Dashed lines at Δt = 0 and at the *markers* (see below). The driver
-  (CH2, dashed) is drawn on the photodiode axis with **one fixed scale for all sweeps**, so its
-  height only changes if the real driver pulse changes.
-- **Colours**: *Colours spectrum* and *pulses* choose the colour map of the two heat maps
-  (viridis, inferno, plasma, magma, cividis, turbo, grey, white-red, blue-white-red). The
-  deviation view always uses blue/white/red.
-- **Mouse**: moving over the four scan plots chooses the nearest sweep (cursor in all plots,
-  info line with f, Δt, peak and every band).
-- **Lasing window map**: one row per frequency scan of the selection; bars = lasing ranges of
-  every grating relative to its own main window (gaps up to max(3 steps, 1.5 ns) bridged,
-  single sweeps dropped), dark background = scanned range. Sort by date or pulse width; a click
-  on a row opens that scan.
-- **Setup parameters** (tick the box): preset *Generic* (gratings found automatically, harmonic
-  from the fiber length of the measurement, no markers; default), *My setup* (your own values,
-  stored with *Save as my setup* in the user configuration folder; default in legacy mode once
-  stored) or *Custom*: bands, band width, lasing margin and percentile, harmonic from base
-  frequencies / fiber length / manual N, n_g and **markers**.
-- **Markers (points of interest)**: optional dashed lines with a name for features of your
-  own setup (reflector, splice, second cavity ...): `name = value ns` (Δt) or `name = value m`
-  (path length ΔL, Δt = k · ΔL · n_g / c), separated by `;`, `±` for both sides. Example:
-  `splice = 30 ns; reflector = ±3 m`. Empty = only the line at Δt = 0.
-- Legacy mode, files without a frequency per sweep: *Frequency table ...* reads one frequency per line in
-  sweep order; without frequencies the x axis is the sweep number.
-- Steps of the peak wavelength by one point spacing are at the resolution limit; two lines can
-  only be separated about one RBW apart.
 
 ### Trend / threshold
 

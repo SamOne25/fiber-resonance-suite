@@ -26,6 +26,12 @@ def _color(pen_or_brush: Any) -> tuple[float, float, float, float] | None:
     return (c.redF(), c.greenF(), c.blueF(), c.alphaF())
 
 
+def _filled(brush: Any) -> bool:
+    from PySide6.QtCore import Qt
+
+    return bool(pg.mkBrush(brush).style() != Qt.BrushStyle.NoBrush)
+
+
 def _style(pen: Any) -> str:
     from PySide6.QtCore import Qt
 
@@ -92,7 +98,16 @@ def _copy_plot(item: Any, ax: Any) -> None:
                     "x": "x",
                     "+": "+",
                 }.get(str(opts.get("symbol")), "o")
-            mcolor = _color(pg.mkBrush(opts.get("symbolBrush"))) or color
+            brush = opts.get("symbolBrush")
+            if marker and isinstance(brush, (list, tuple)) and len(brush) == len(x):
+                # one brush per point (e.g. filled above the threshold, open below)
+                faces = [
+                    _color(pg.mkBrush(b)) if _filled(b) else (1.0, 1.0, 1.0, 1.0) for b in brush
+                ]
+                edge = _color(pg.mkPen(opts.get("symbolPen"))) or color
+                ax.scatter(x, y, s=14, c=faces, edgecolors=[edge], marker=marker, zorder=3)
+                marker, brush = None, None
+            mcolor = (_color(pg.mkBrush(brush)) if brush is not None else None) or color
             ax.plot(
                 x,
                 y,
@@ -151,9 +166,12 @@ def _copy_plot(item: Any, ax: Any) -> None:
     title = _strip_html(item.titleLabel.text) if item.titleLabel.isVisible() else ""
     if title:
         ax.set_title(title, fontsize=9)
-    ax.grid(True, alpha=0.3)
-    if labelled:
-        ax.legend(fontsize=7, frameon=False)
+    if item.ctrl.xGridCheck.isChecked() or item.ctrl.yGridCheck.isChecked():
+        ax.grid(True, alpha=0.3)
+    legend = item.legend
+    if labelled and (legend is None or legend.isVisible()):
+        # a view can ask for a corner (``export_loc``); otherwise Matplotlib finds free space
+        ax.legend(fontsize=7, frameon=False, loc=getattr(legend, "export_loc", "best"))
 
 
 def export_figure(

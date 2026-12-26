@@ -10,11 +10,14 @@ import numpy as np
 import pytest
 
 from frsuite.analysis.freqscan_dt import (
+    BandTrace,
     DtSettings,
     analyze_dt_scan,
+    band_centres,
     choose_harmonic,
     color_limits,
     lasing_windows,
+    neighbour_steps,
     path_length_m,
     pulse_map,
     read_frequency_table,
@@ -103,6 +106,81 @@ def test_analyze_bands_lasing_and_reference() -> None:
     plain = analyze_dt_scan(_spectra(l1550, l1560), [None] * N, SETUP)
     assert not plain.x_is_dt
     assert plain.x[0] == 1.0
+
+
+def test_centre_wavelength_ignores_an_uneven_top() -> None:
+    x = 1549.0 + 0.02 * np.arange(101)
+    top = {48: -40.0, 49: -43.0, 50: -40.1, 51: -43.0, 52: -40.0}
+    spectra = np.zeros((4, x.size, 2))
+    spectra[:, :, 0] = x
+    spectra[:, :, 1] = -120.0  # empty points around the line
+    for i in range(3):
+        for k, level in top.items():
+            spectra[i, k, 1] = level
+        spectra[i, 48 + 2 * i, 1] += 0.5  # another point wins in every sweep
+    spectra[3, 100, 1] = -40.0  # cut off at the edge
+    lasing = np.array([True, True, True, False])
+    peak = spectra[np.arange(4), [48, 50, 52, 100], 1]
+    band = BandTrace(1550.0, x[[48, 50, 52, 100]], peak, -80.0, lasing)
+    cwl = band_centres(spectra, band)
+    assert np.abs(cwl[:3] - 1550.0).max() < 0.002  # the highest point moves by 0.08 nm
+    assert np.isnan(cwl[3])
+    band.lasing[3] = True
+    band.nominal_nm = 1551.0
+    assert np.isnan(band_centres(spectra, band)[3])
+    steps = neighbour_steps([3, 1, 2, 4], [1.0, 5.0, 2.0, 9.0], np.array([True] * 3 + [False]))
+    assert list(steps) == [3.0, 1.0]  # in the order of the x axis, only lasing pairs
+
+
+@pytest.mark.gui
+def test_peak_wavelength_and_pulse_options(qtbot, tmp_path: Path, scan_file: Path) -> None:  # type: ignore[no-untyped-def]
+    import pyqtgraph as pg
+
+    from frsuite.apps.suite.main_window import MainWindow
+    from frsuite.core.settings import Settings
+
+    w = MainWindow(
+        Settings(path=tmp_path / "cfg" / "settings.json"), "analyze", show_startup_hints=False
+    )
+    qtbot.addWidget(w)
+    w.analysis.open_paths([scan_file])
+    w.show_analysis_page([p.title for p in w.analysis.pages].index("FreqScan"))
+    w.analysis.refresh_current()
+    page = w.analysis.dtscan
+    item = page.p_wl.getPlotItem()
+
+    def areas() -> list[pg.LinearRegionItem]:
+        return [i for i in item.items if isinstance(i, pg.LinearRegionItem)]
+
+    assert page.wl_steps.isHidden()
+    assert not areas()
+    page.wl_limits.setChecked(True)
+    assert page.wl_band.currentData() == page.scan.ref_band  # too small to see in all gratings
+    (area,) = areas()
+    lo, hi = area.getRegion()
+    assert hi - lo == pytest.approx(0.03)  # RBW
+    assert page.wl_steps.text().startswith("Steps ≤ 30 pm")
+    assert "6 of 6" in page.wl_steps.text()
+    y = item.vb.viewRange()[1]
+    assert y[1] - y[0] < 1
+    page.wl_value.setCurrentIndex(1)
+    assert item.getAxis("left").labelText == "CWL [nm]"
+    assert "CWL" in page.info.text()
+    page.delta.setChecked(True)
+    lo, hi = areas()[0].getRegion()
+    assert (lo, hi) == pytest.approx((-15, 15))  # pm around the strongest sweep
+    page.wl_band.setCurrentIndex(0)
+    assert not areas()
+    rows, _extra = page.table()
+    band = page.scan.band(page.scan.ref_band)
+    assert rows[band.strongest][f"{band.nominal_nm:g} CWL [nm]"] == pytest.approx(1550.1, abs=0.02)
+    # mean pulse of all sweeps
+    before = len(page.p_trace.getPlotItem().listDataItems())
+    page.pulse_mean.setChecked(True)
+    curves = page.p_trace.getPlotItem().listDataItems()
+    assert len(curves) == before + 1
+    mean = next(c for c in curves if c.name() == "mean of all sweeps")
+    assert np.allclose(mean.yData, np.nanmean(page.pulses.pd, axis=0))
 
 
 def test_windows_bridge_gaps_and_drop_single_sweeps() -> None:
@@ -202,7 +280,7 @@ def test_freqscan_view_page(qtbot, tmp_path: Path, scan_file: Path) -> None:  # 
     w = MainWindow(s, "analyze", show_startup_hints=False)
     qtbot.addWidget(w)
     w.analysis.open_paths([scan_file])
-    k = [p.title for p in w.analysis.pages].index("FreqScan view")
+    k = [p.title for p in w.analysis.pages].index("FreqScan")
     w.show_analysis_page(k)
     w.analysis.refresh_current()
     page = w.analysis.pages[k]
@@ -211,12 +289,17 @@ def test_freqscan_view_page(qtbot, tmp_path: Path, scan_file: Path) -> None:  # 
     assert page.pulses is not None
     assert "N = 2" in page.header.text()
     assert "pulse width 45 ns" in page.header.text()
+    curves = dict(page._sweep_curves)
     page.select_sweep(30)
+    assert page._sweep_curves == curves  # moved, not built again
+    assert np.array_equal(
+        curves["spectrum"].yData, page.mf.sweep_spectrum(30)[:, 1], equal_nan=True
+    )
     assert page.info.text().startswith("Sweep 31/41")
     assert "1560:" in page.info.text()
     # toggles
     page.toggles["pd"].setChecked(False)
-    assert page.p_pd.isHidden()
+    assert not page.panels.is_on("pd")
     page.delta.setChecked(True)
     page.deviation.setChecked(True)
     page.axis.setCurrentIndex(1)
@@ -225,10 +308,16 @@ def test_freqscan_view_page(qtbot, tmp_path: Path, scan_file: Path) -> None:  # 
     page.ref_band.setCurrentIndex(page.ref_band.findData(1560.0))
     assert page.scan.ref_band == 1560.0
     # window map and click
-    page.show_map.setChecked(True)
+    page.finish_map()
     assert page._map_rows
     assert page._map_rows[0] is page.mf
     page._map_clicked(0)
+    page.select_sweep(0)
+    scan, wins, _rng = page._map_cache[id(page.mf)]
+    slot = [b.nominal_nm for b in scan.bands].index(wins[0].band_nm)
+    y = -0.4 + (slot + 0.5) * 0.8 / len(scan.bands)
+    page._map_clicked(0, (wins[0].start_ns + wins[0].stop_ns) / 2, y)  # a bar: its best sweep
+    assert scan.bands[slot].lasing[page.current]
     # setup parameters: generic preset finds the gratings itself
     page.setup.load("generic")
     page._setup_changed()
@@ -271,6 +360,193 @@ def test_freqscan_view_page(qtbot, tmp_path: Path, scan_file: Path) -> None:  # 
     assert page.plot_widgets()
 
 
+@pytest.mark.gui
+def test_panels_move_and_keep_their_place(qtbot, tmp_path: Path, scan_file: Path) -> None:  # type: ignore[no-untyped-def]
+    from frsuite.apps.suite.main_window import MainWindow
+    from frsuite.core.settings import Settings
+
+    def window():  # type: ignore[no-untyped-def]
+        w = MainWindow(
+            Settings(path=tmp_path / "cfg" / "settings.json"), "analyze", show_startup_hints=False
+        )
+        qtbot.addWidget(w)
+        w.analysis.open_paths([scan_file])
+        w.show_analysis_page([p.title for p in w.analysis.pages].index("FreqScan"))
+        w.show()
+        qtbot.wait(50)
+        return w, w.analysis.dtscan
+
+    w, page = window()
+    tiles = page.panels
+    assert page.toggles["map"].isChecked()
+    assert not page.toggles["points"].isChecked()
+    # stacked at first: the heat map behind the spectrum, the wavelengths before the pulses
+    assert tiles.tab_mates("heat") == {"spec"}
+    tiles.put(["wl"], 2)
+    tiles.bring("trace")
+    tiles.group_of("trace").bar.close_btn.click()
+    qtbot.wait(20)
+    assert not page.toggles["trace"].isChecked()
+    page.toggles["map"].setChecked(False)
+    assert not tiles.is_on("map")
+    # another view and back: hidden with the page, not switched off
+    w.analysis.show_page(1)
+    qtbot.wait(20)
+    w.show_analysis_page(w.analysis.pages.index(page))
+    qtbot.wait(20)
+    assert page.toggles["level"].isChecked()
+    assert page.toggles["wl"].isChecked()  # behind the tab of the heat map
+    w.close()
+
+    _w2, page = window()
+    assert page.panels.tab_mates("heat") == {"spec", "wl"}
+    assert not page.toggles["trace"].isChecked()
+    assert not page.toggles["map"].isChecked()
+    page.reset_layout()
+    assert page.toggles["trace"].isChecked()
+    assert page.toggles["map"].isChecked()
+    assert page.panels.tab_mates("heat") == {"spec"}
+
+
+@pytest.mark.gui
+def test_peak_level_line_bridges_missing_levels(qtbot, tmp_path: Path, scan_file: Path) -> None:  # type: ignore[no-untyped-def]
+    from frsuite.apps.suite.main_window import MainWindow
+    from frsuite.core.settings import Settings
+
+    w = MainWindow(
+        Settings(path=tmp_path / "cfg" / "settings.json"), "analyze", show_startup_hints=False
+    )
+    qtbot.addWidget(w)
+    w.analysis.open_paths([scan_file])
+    w.show_analysis_page([p.title for p in w.analysis.pages].index("FreqScan"))
+    w.analysis.refresh_current()
+    page = w.analysis.dtscan
+    curves = page.p_level.getPlotItem().listDataItems()
+    assert len(curves) == 2 * len(page.scan.bands)  # sweep 6 is empty in every band
+    for pale, measured in zip(curves[::2], curves[1::2], strict=True):
+        assert np.isfinite(pale.yData).all()
+        assert np.isnan(measured.yData).sum() == 1
+
+
+def test_max_pool_keeps_every_peak() -> None:
+    from frsuite.gui_common.plots import max_pool
+
+    image = np.zeros((7, 1001))
+    peaks = [3, 500, 1000]
+    image[2, peaks] = 5.0
+    small = max_pool(image, (7, 110))
+    assert small.shape == (7, 110)
+    assert np.count_nonzero(small[2]) == 3
+    assert np.count_nonzero(small) == 3
+    assert max_pool(image, (7, 1001)) is image
+
+
+@pytest.mark.gui
+@pytest.mark.parametrize("height", [120, 121, 150, 263])
+def test_heat_map_shows_narrow_line_at_any_height(qtbot, height: int) -> None:  # type: ignore[no-untyped-def]
+    from PySide6.QtCore import QPointF, QRectF
+
+    from frsuite.gui_common.plots import PeakImageItem, make_plot
+
+    image = np.zeros((20, 1001))
+    lines = np.arange(40, 1001, 83)
+    image[:, lines] = 1.0
+    plot = make_plot()
+    qtbot.addWidget(plot)
+    item = PeakImageItem()
+    plot.addItem(item)
+    item.setImage(image, levels=(0.0, 1.0))
+    item.setRect(QRectF(0, 1540, 20, 20))
+    plot.resize(300, height)
+    plot.show()
+    qtbot.wait(30)
+    shot = plot.grab().toImage()
+    box = plot.getPlotItem().vb.mapViewToScene
+    x = round(box(QPointF(10.5, 1550.0)).x())
+    top, bottom = round(box(QPointF(0, 1560.0)).y()), round(box(QPointF(0, 1540.0)).y())
+    bright = [shot.pixelColor(x, y).lightness() > 200 for y in range(top + 1, bottom)]
+    starts = sum(b and not a for a, b in zip([False, *bright], bright, strict=False))
+    assert starts == len(lines)
+    assert item.image.shape == image.shape  # full data for zoom and export
+
+
+@pytest.mark.gui
+def test_info_line_keeps_its_height(qtbot) -> None:  # type: ignore[no-untyped-def]
+    """A changing number of lines would resize the plots and change the heat map."""
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    from frsuite.apps.analyze.tiles import SteadyLabel
+
+    short = "Sweep 1/41"
+    long = "Sweep 2/41 " + "1550: 1550.1000 nm, -20.00 dBm (lasing) | " * 5
+    w = QWidget()
+    qtbot.addWidget(w)
+    lay = QVBoxLayout(w)
+    plot = QWidget()
+    label = SteadyLabel()
+    lay.addWidget(plot, 1)
+    lay.addWidget(label)
+    label.reserve([short, long])
+    w.show()
+    for width in (400, 700):
+        w.resize(width, 300)
+        sizes = set()
+        for text in (short, long, short):
+            label.setText(text)
+            qtbot.wait(20)
+            sizes.add((plot.height(), label.height()))
+        assert len(sizes) == 1
+    label.setText(short)
+    label.reserve([])
+    qtbot.wait(20)
+    assert plot.height() > next(iter(sizes))[0]
+
+
+@pytest.mark.gui
+def test_info_line_does_not_lay_out_the_view_again(qtbot, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Every mouse move sets a text: it must neither measure all texts nor move the plots."""
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    from frsuite.apps.analyze.tiles import LONGEST_TEXTS, SteadyLabel
+
+    w = QWidget()
+    qtbot.addWidget(w)
+    label = SteadyLabel()
+    QVBoxLayout(w).addWidget(label)
+    texts = [f"Sweep {k + 1}/140 " + "1550: 1550.1 nm " * (k % 20) for k in range(140)]
+    label.reserve(texts)
+    w.resize(400, 300)
+    w.show()
+    qtbot.wait(20)
+    assert len(label._texts) == LONGEST_TEXTS
+    calls = []
+    measure = SteadyLabel.heightForWidth
+    monkeypatch.setattr(
+        SteadyLabel, "heightForWidth", lambda self, x: (calls.append(x), measure(self, x))[1]
+    )
+    for text in texts:
+        label.setText(text)
+        assert label.text() == text
+        qtbot.wait(1)
+    assert calls == []
+
+
+def test_decimate_keeps_extremes_and_skips_missing_points() -> None:
+    from frsuite.gui_common.plots import decimate
+
+    x = np.arange(5001.0)
+    y = np.zeros(5001)
+    y[1234], y[4321] = 5.0, -7.0
+    y[2000:2100] = np.nan
+    xs, ys = decimate(x, y, 2000)
+    assert xs.size <= 2000
+    assert np.all(np.diff(xs) > 0)
+    assert np.isfinite(ys).all()
+    assert ys[xs == 1234] == 5.0
+    assert ys[xs == 4321] == -7.0
+    assert decimate(x, y, 6000)[0] is x
+
+
 def test_driver_scale_is_fixed_over_all_sweeps() -> None:
     from frsuite.apps.analyze.dtscan_page import driver_on_pd_scale
 
@@ -299,7 +575,7 @@ def test_frequency_table_for_files_without_frequency(qtbot, tmp_path: Path) -> N
     w = MainWindow(s, "analyze", show_startup_hints=False)
     qtbot.addWidget(w)
     w.analysis.open_paths([path])
-    k = [p.title for p in w.analysis.pages].index("FreqScan view")
+    k = [p.title for p in w.analysis.pages].index("FreqScan")
     w.show_analysis_page(k)
     w.analysis.refresh_current()
     page = w.analysis.pages[k]

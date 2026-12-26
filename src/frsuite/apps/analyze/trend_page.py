@@ -29,6 +29,7 @@ from frsuite.analysis.series import TrendFit, fit_trend
 from frsuite.apps.analyze.base import AnalysisContext, AnalysisPage, ResultTable, fmt
 from frsuite.apps.analyze.compute import QUANTITIES, column_name, evaluate
 from frsuite.apps.analyze.length_cursor import LengthCursor
+from frsuite.gui_common.plot_help import add_plot_help
 from frsuite.gui_common.plots import SERIES_COLORS, make_plot, pen
 from frsuite.gui_common.tooltips import set_tip
 from frsuite.io import MeasurementFile
@@ -116,6 +117,7 @@ class TrendPage(AnalysisPage):
         bar2.addWidget(self.x_hi)
 
         self.plot = make_plot()
+        add_plot_help(self.plot, "Trend / threshold")
         self.plot.addLegend(offset=(10, 10))
         item = self.plot.getPlotItem()
         self.vb2 = pg.ViewBox()

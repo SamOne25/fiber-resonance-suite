@@ -28,6 +28,7 @@ No recursion and no Python-level reductions over whole arrays: everything is Num
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -43,18 +44,28 @@ __all__ = [
     "DtScan",
     "DtSettings",
     "LasingWindow",
+    "MarkerRow",
     "PulseMap",
     "analyze_dt_scan",
+    "band_centres",
     "choose_harmonic",
     "color_limits",
     "detect_bands",
+    "distance_between",
+    "free_markers",
     "guide_lines_ns",
     "lasing_windows",
     "marker_lines",
+    "marker_rows",
+    "neighbour_steps",
     "parse_markers",
     "path_length_m",
+    "place_marker",
     "pulse_map",
     "read_frequency_table",
+    "remove_marker",
+    "rename_marker",
+    "settings_from_dict",
     "time_offset_ns",
 ]
 
@@ -133,26 +144,198 @@ def load_preset(path: Path) -> DtSettings:
         ValueError: The file is not a valid preset.
         OSError: The file cannot be read.
     """
-    data = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        return settings_from_dict(json.loads(path.read_text(encoding="utf-8")))
+    except ValueError as exc:
+        raise ValueError(f"{path.name}: {exc}") from exc
+
+
+def settings_from_dict(data: object) -> DtSettings:
+    """Setup parameters from the dictionary form (``dataclasses.asdict``).
+
+    Raises:
+        ValueError: An entry is unknown or has a wrong type.
+    """
     if not isinstance(data, dict):
-        raise ValueError(f"{path.name}: not a preset")
+        raise ValueError("not a preset")
     try:
         cfg = DtSettings(**data)
         cfg.bands_nm = tuple(float(v) for v in cfg.bands_nm)
         cfg.bases_hz = {str(k): float(v) for k, v in cfg.bases_hz.items()}
         parse_markers(cfg.markers)
     except (TypeError, AttributeError) as exc:
-        raise ValueError(f"{path.name}: {exc}") from exc
+        raise ValueError(str(exc)) from exc
     if cfg.harmonic_from not in ("bases", "length", "manual"):
-        raise ValueError(f"{path.name}: unknown harmonic_from {cfg.harmonic_from!r}")
+        raise ValueError(f"unknown harmonic_from {cfg.harmonic_from!r}")
     return cfg
+
+
+_MARKER_FORMULA = re.compile(r"(?P<factor>[\d.,/\s]+)[*×·](?P<base>.+)$")
+
+
+def _factor(text: str, entry: str) -> float:
+    """``0.5`` or ``1/2``."""
+    top, _, bottom = text.replace(",", ".").partition("/")
+    try:
+        return float(top) / float(bottom or 1)
+    except (ValueError, ZeroDivisionError):
+        raise ValueError(f"Marker '{entry}': expected 'name = 1/2 * other marker'") from None
+
+
+def free_markers(text: str) -> list[tuple[int, str]]:
+    """Markers with an own value (no formula): (number of the entry, name)."""
+    entries = [e.strip() for e in text.replace("\n", ";").split(";") if e.strip()]
+    out = []
+    for i, entry in enumerate(entries):
+        name, _, val = entry.rpartition("=")
+        if not _MARKER_FORMULA.match(val.strip()):
+            out.append((i, name.strip() or val.strip()))
+    return out
+
+
+def place_marker(settings: DtSettings, dt_ns: float, entry: int | None = 0) -> str:
+    """Marker text with one marker moved to ``dt_ns``.
+
+    Markers given by a formula follow. A marker whose name contains the name of the moved one
+    (*half reflector* and *reflector*) is turned into a formula, so that it follows as well.
+
+    Args:
+        settings: Setup parameters with the present markers.
+        dt_ns: New position Δt.
+        entry: Number of the marker; ``None`` adds a new one. Without any marker, a marker and
+            one at half its distance are created.
+
+    Raises:
+        ValueError: If the present text cannot be read or the entry does not exist.
+    """
+    parsed = parse_markers(settings.markers)
+    texts = [e.strip() for e in settings.markers.replace("\n", ";").split(";") if e.strip()]
+    per_m = settings.path_factor * settings.group_index / C0 * 1e9
+    if not parsed or entry is None:
+        used = {name for name, *_ in parsed}
+        name = next(
+            n
+            for n in ("marker", *(f"marker {i}" for i in range(2, len(used) + 3)))
+            if n not in used
+        )
+        texts.append(f"{name} = ±{abs(dt_ns) / per_m:.4g} m")
+        if not parsed:
+            texts.append(f"half {name} = 1/2 * {name}")
+        return "; ".join(texts)
+    if not 0 <= entry < len(parsed):
+        raise ValueError(f"there is no marker number {entry + 1}")
+    name, old, unit, both = parsed[entry]
+    value = dt_ns / per_m if unit == "m" else dt_ns
+    sign = "±" if both else ""
+    number = f"{abs(value) if both else value:.4g}"
+    texts[entry] = (f"{name} = " if name else "") + f"{sign}{number} {unit}"
+    for i in range(entry + 1, len(parsed)):
+        other, own, own_unit, own_both = parsed[i]
+        follows = name and name in other and other != name and (own_unit, own_both) == (unit, both)
+        if (
+            follows
+            and old
+            and own / old > 0
+            and not _MARKER_FORMULA.match(texts[i].rpartition("=")[2].strip())
+        ):
+            texts[i] = f"{other} = {own / old:.6g} * {name}"
+    return "; ".join(texts)
+
+
+def distance_between(
+    f_a_hz: float, f_b_hz: float, f_ref_hz: float, f0_hz: float, settings: DtSettings
+) -> tuple[float, float]:
+    """Distance of two frequencies of a scan: Δt [ns] and ΔL [m], both with the sign of f_b − f_a.
+
+    Δt = (f_b − f_a) / (f_ref · f0), ΔL = Δt · c / (k · n_g), like the markers.
+    """
+    dt = (f_b_hz - f_a_hz) / (f_ref_hz * f0_hz) * 1e9
+    return dt, dt * 1e-9 * C0 / (settings.path_factor * settings.group_index)
+
+
+@dataclass(frozen=True)
+class MarkerRow:
+    """One marker of the setup parameters, for a list."""
+
+    name: str
+    dt_ns: float
+    dl_m: float
+    both: bool
+    depends: bool
+    ns_per_m: float
+
+
+def marker_rows(settings: DtSettings) -> list[MarkerRow]:
+    """All markers with their position as time offset and path length (none if unreadable)."""
+    try:
+        parsed = parse_markers(settings.markers)
+    except ValueError:
+        return []
+    free = {i for i, _name in free_markers(settings.markers)}
+    per_m = settings.path_factor * settings.group_index / C0 * 1e9
+    rows = []
+    for i, (name, value, unit, both) in enumerate(parsed):
+        ns = value * per_m if unit == "m" else value
+        label = name or f"{value:g} {unit}"
+        rows.append(MarkerRow(label, ns, ns / per_m, both, i not in free, per_m))
+    return rows
+
+
+def _entries(text: str) -> list[str]:
+    return [e.strip() for e in text.replace("\n", ";").split(";") if e.strip()]
+
+
+def _own_value(name: str, value: float, unit: str, both: bool) -> str:
+    return (f"{name} = " if name else "") + f"{'±' if both else ''}{value:.4g} {unit}"
+
+
+def remove_marker(text: str, entry: int) -> str:
+    """Marker text without one marker; markers that depend on it keep their position.
+
+    Raises:
+        ValueError: If the text cannot be read or the entry does not exist.
+    """
+    parsed, texts = parse_markers(text), _entries(text)
+    if not 0 <= entry < len(parsed):
+        raise ValueError(f"there is no marker number {entry + 1}")
+    for i, own in enumerate(texts):
+        formula = _MARKER_FORMULA.match(own.rpartition("=")[2].strip())
+        if formula and formula["base"].strip() == parsed[entry][0]:
+            texts[i] = _own_value(*parsed[i])
+    del texts[entry]
+    return "; ".join(texts)
+
+
+def rename_marker(text: str, entry: int, name: str) -> str:
+    """Marker text with a new name for one marker, also in the markers that depend on it.
+
+    Raises:
+        ValueError: If the text cannot be read, the entry does not exist, or the name is empty,
+            already used or contains one of ``; = *``.
+    """
+    parsed, texts, name = parse_markers(text), _entries(text), name.strip()
+    if not 0 <= entry < len(parsed):
+        raise ValueError(f"there is no marker number {entry + 1}")
+    if not name or set(name) & set(";=*\n"):
+        raise ValueError("A marker needs a name without ; = *")
+    if any(m[0] == name for i, m in enumerate(parsed) if i != entry):
+        raise ValueError(f"There is already a marker '{name}'")
+    old = parsed[entry][0]
+    texts[entry] = f"{name} = {texts[entry].rpartition('=')[2].strip()}"
+    for i, own in enumerate(texts):
+        head, _, value = own.rpartition("=")
+        formula = _MARKER_FORMULA.match(value.strip())
+        if old and formula and formula["base"].strip() == old:
+            texts[i] = f"{head.strip()} = {formula['factor'].strip()} * {name}"
+    return "; ".join(texts)
 
 
 def parse_markers(text: str) -> list[tuple[str, float, str, bool]]:
     """Parse ``name = value unit; ...`` into (name, value, unit, both signs).
 
     ``unit`` is ``ns`` (Δt, default) or ``m`` (ΔL); a leading ``±`` marks both signs. The
-    name is optional (``±3 m``). Raises ValueError for an entry that cannot be read.
+    name is optional (``±3 m``). ``half = 1/2 * reflector`` depends on a marker named before
+    it. Raises ValueError for an entry that cannot be read.
     """
     out: list[tuple[str, float, str, bool]] = []
     for raw in text.replace("\n", ";").split(";"):
@@ -160,6 +343,13 @@ def parse_markers(text: str) -> list[tuple[str, float, str, bool]]:
         if not entry:
             continue
         name, _, val = entry.rpartition("=")
+        formula = _MARKER_FORMULA.match(val.strip())
+        if formula:
+            base = next((m for m in out if m[0] == formula["base"].strip()), None)
+            if base is None:
+                raise ValueError(f"Marker '{entry}': no marker '{formula['base']}' before it")
+            out.append((name.strip(), _factor(formula["factor"], entry) * base[1], *base[2:]))
+            continue
         val = val.strip().replace(",", ".")
         both = val.startswith(("±", "+-"))
         val = val.lstrip("±+-") if both else val
@@ -344,6 +534,16 @@ def _valid_sweeps(spectra: FloatArray) -> BoolArray:
     return np.asarray(mx > EMPTY_LIMIT_DBM)
 
 
+def _on_axis(grid: FloatArray, x: FloatArray, y: FloatArray) -> FloatArray:
+    """``y`` on ``grid`` (linear interpolation, NaN outside the measured span)."""
+    ok = np.isfinite(x) & np.isfinite(y)
+    if ok.sum() < 2:
+        return np.full(grid.shape, np.nan)
+    order = np.argsort(x[ok])
+    out = np.interp(grid, x[ok][order], y[ok][order], left=np.nan, right=np.nan)
+    return np.asarray(out, dtype=float)
+
+
 def detect_bands(
     spectra: FloatArray, valid: BoolArray, half_nm: float, max_bands: int = 8
 ) -> tuple[float, ...]:
@@ -358,6 +558,12 @@ def detect_bands(
     x = spectra[rows[0], :, 0]
     with np.errstate(invalid="ignore"):
         p = np.where(spectra[rows, :, 1] > EMPTY_LIMIT_DBM, spectra[rows, :, 1], np.nan)
+    axes = spectra[rows, :, 0]
+    if not np.allclose(axes, x, atol=1e-6, equal_nan=True) and np.isfinite(axes).any():
+        # sweeps with different spans: interpolated on one common axis
+        grid = np.linspace(np.nanmin(axes), np.nanmax(axes), 4 * x.size)
+        p = np.stack([_on_axis(grid, a, y) for a, y in zip(axes, p, strict=True)])
+        x = grid
     hold = np.nanmax(np.where(np.isfinite(p), p, -np.inf), axis=0)
     ok = np.isfinite(hold) & np.isfinite(x)
     if ok.sum() < 3:
@@ -394,6 +600,46 @@ def _band(
     with np.errstate(invalid="ignore"):
         lasing = ok & (peak_dbm >= ref + cfg.lasing_margin_db)
     return BandTrace(nominal, peak_nm, peak_dbm, ref, np.asarray(lasing), cfg.lasing_margin_db)
+
+
+def band_centres(
+    spectra: npt.ArrayLike, band: BandTrace, half_nm: float = BAND_HALF_NM, drop_db: float = 3.0
+) -> FloatArray:
+    """Centre wavelength (CWL) of a band per sweep [nm]: middle of the line at −``drop_db``.
+
+    The outermost points of the band above the level are used, so a line with several maxima
+    counts as one. Each edge is found by a straight line (in mW) to the next point outside.
+    NaN for sweeps that do not lase or whose line is cut off by the measured span.
+    """
+    sp = np.asarray(spectra, dtype=float)
+    out = np.full(sp.shape[0], np.nan)
+    for i in np.flatnonzero(band.lasing):
+        x, y = sp[i, :, 0], sp[i, :, 1]
+        ok = np.isfinite(x) & np.isfinite(y)
+        x, y = x[ok], y[ok]
+        p = np.where(y > EMPTY_LIMIT_DBM, 10 ** (y / 10), 0.0)
+        level = 10 ** ((band.peak_dbm[i] - drop_db) / 10)
+        above = np.flatnonzero((np.abs(x - band.nominal_nm) <= half_nm) & (p >= level))
+        if above.size == 0 or above[0] == 0 or above[-1] == x.size - 1:
+            continue
+        a, b = above[0], above[-1]
+        left = np.interp(level, [p[a - 1], p[a]], [x[a - 1], x[a]])
+        right = np.interp(level, [p[b + 1], p[b]], [x[b + 1], x[b]])
+        out[i] = (left + right) / 2
+    return out
+
+
+def neighbour_steps(x: npt.ArrayLike, values: npt.ArrayLike, use: BoolArray) -> FloatArray:
+    """Absolute change of ``values`` between neighbouring sweeps on the x axis.
+
+    Only pairs of direct neighbours that are both in ``use`` count.
+    """
+    xs, v = np.asarray(x, dtype=float), np.asarray(values, dtype=float)
+    order = np.flatnonzero(np.isfinite(xs))
+    order = order[np.argsort(xs[order], kind="stable")]
+    y = np.where(use & np.isfinite(v), v, np.nan)[order]
+    d = np.abs(np.diff(y))
+    return np.asarray(d[np.isfinite(d)])
 
 
 def analyze_dt_scan(

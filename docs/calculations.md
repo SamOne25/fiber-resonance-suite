@@ -78,7 +78,7 @@ within ±Δλ/2 of each nominal wavelength. **Change:** points are assigned to g
 same ±Δλ/2 (the old viewer coloured/assigned with ±Δλ). Crosstalk XT = P_h − P_g in the resonant
 sweep of g, upper bound if P_h < floor + 3 dB (floor without detection-limit points).
 
-### FreqScan view — `analysis.freqscan_dt`
+### FreqScan — `analysis.freqscan_dt`
 
 Grating band G: argmax of the level in G ± 0.6 nm per sweep (≥ 3 points; points ≤ −110 dBm are
 empty). ref_G = 20th percentile of the band peak over the valid sweeps; lasing if
@@ -90,6 +90,28 @@ per 1-ns bin; window from 100 ns before to 150 ns after the region where the med
 above 10 % of its amplitude; colour scale 0.5th percentile … maximum (spectra: 5th percentile …
 maximum). Lasing windows: lasing sweeps of one band sorted by Δt relative to the band's own
 strongest sweep, gaps ≤ max(3 steps, 1.5 ns) bridged, windows of one sweep dropped.
+
+**Centre wavelength (CWL)** of a lasing band: outermost points of the band with P ≥ P_max / 10^0.3
+(−3 dB, in mW); each edge linearly interpolated to the next point outside; CWL = (λ_left + λ_right) / 2.
+**Steps**: |difference| between sweeps that are neighbours on the frequency axis and both lase, compared
+with max(RBW, point spacing).
+
+### Parameter scans, single spectra and plots — `apps.analyze.series`, `apps.analyze.plot_spec`
+
+- Varied setting: every setting with at least two different values. Generator frequencies whose
+  largest value is ≥ 1.5 times the smallest are drawn over log₂ f.
+- A sweep has a line if P_max ≥ median(P) + 10 dB.
+- Bands: peaks of the max-hold spectrum ≥ 10 dB above its median, at least twice the half width
+  (0.6 nm) apart. The peaks per band are measured points. Sweeps with different spans are
+  interpolated on one axis only to find the bands and to draw the heatmap.
+- Change per doubling: slope of the straight line through P_max [dBm] over log₂ f, only sweeps with
+  a line.
+- Plot builder: mean of spectra in mW. Width of a spectrum between the linear crossings at half the
+  maximum power (−3 dB, no baseline subtracted, includes the OSA resolution); of a scope trace at
+  half the height above its median. Both inside the chosen x range; differences refer to the first
+  curve.
+- Scan values: strongest sweep of every band; L = c₀ / (k·n_g·f0). Gratings of two measurements are
+  the same if their bands are less than 0.6 nm apart.
 
 ## 8. Classification, multi-peak, series — `analysis.classify`, `analysis.series`
 
@@ -122,6 +144,8 @@ strongest sweep, gaps ≤ max(3 steps, 1.5 ns) bridged, windows of one sweep dro
    resonator and resonant at the same harmonic n. A window at the edge of the scan is marked.
 
 ## 10. Temperature and strain — `analysis.sensing`
+
+Not shown in the program at the moment (decision E17).
 
 λ − λ₀ = K₁·x + K₂·x², x = value − value₀; solved for x with the root next to the straight line,
 x = 2Δλ / (K₁ + √(K₁² + 4K₂Δλ)). Typical values without calibration: K₁ = 6.67·10⁻⁶/°C · λ₀

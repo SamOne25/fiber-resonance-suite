@@ -46,6 +46,7 @@ __all__ = [
 
 DOCUMENTS: tuple[tuple[str, str], ...] = (
     ("user_guide.md", "User guide"),
+    ("plots.md", "Plots explained"),
     ("calculations.md", "Calculations"),
     ("file_format.md", "File format"),
     ("metadata_schema.md", "Metadata schema"),

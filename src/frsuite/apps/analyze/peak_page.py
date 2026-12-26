@@ -37,6 +37,7 @@ from frsuite.apps.analyze.compute import (
     sweep_label,
 )
 from frsuite.apps.analyze.explain import explain_sweep, to_html
+from frsuite.gui_common.plot_help import add_plot_help
 from frsuite.gui_common.plots import make_plot, pen
 from frsuite.gui_common.tooltips import set_tip
 
@@ -87,6 +88,7 @@ class PeakPage(AnalysisPage):
         bar.addWidget(self.draw)
 
         self.plot = make_plot("Wavelength [nm]", "Power [mW]")
+        add_plot_help(self.plot, "Peak / line width")
         self.plot.addLegend(offset=(-10, 10))
         self.summary = QLabel()
         self.summary.setWordWrap(True)

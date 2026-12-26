@@ -88,6 +88,10 @@ class Step:
     last_in_round: bool = False
 
 
+MAX_FREQUENCIES = 1_000_000
+"""Most frequencies of a scan; more is a step that was typed in wrongly."""
+
+
 def frequency_list(start_hz: float, stop_hz: float, step_hz: float) -> list[float]:
     """Exact list of frequencies from start to stop (inclusive) in steps of ``step_hz``.
 
@@ -100,6 +104,8 @@ def frequency_list(start_hz: float, stop_hz: float, step_hz: float) -> list[floa
     if step == 0:
         raise PlanError(["the frequency step must not be 0"])
     n = math.floor(abs(stop_hz - start_hz) / step + 1e-6) + 1
+    if n > MAX_FREQUENCIES:  # before the list is built: it would block the program
+        raise PlanError([f"{n} frequencies are too many (check the step size)"])
     sign = 1.0 if stop_hz >= start_hz else -1.0
     return [round(start_hz + sign * i * step, FREQUENCY_DECIMALS) for i in range(n)]
 
@@ -287,9 +293,10 @@ class FrequencyScanPlan(Plan):
         if self.step_hz == 0:
             problems.append("the frequency step must not be 0")
         elif self.start_hz > 0 and self.stop_hz > 0:
-            n = len(self.frequencies_hz)
-            if n > 1_000_000:
-                problems.append(f"{n} frequencies are too many (check the step size)")
+            try:
+                _ = self.frequencies_hz
+            except PlanError as exc:
+                problems.extend(exc.problems)
         if self.repeats < 1:
             problems.append("at least one sweep per frequency is needed")
         return problems

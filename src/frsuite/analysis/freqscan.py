@@ -312,9 +312,10 @@ def crosstalk(
             if lam_h == lam_g:
                 continue
             p_h = level(lam_h)
+            upper = bool(p_h - floor < floor_margin_db)
+            if upper:  # empty points (detection limit) lie far below what can be measured
+                p_h = max(p_h, floor)
             db = p_h - p_g
-            cells[lam_h] = CrosstalkCell(
-                db, 100.0 * 10.0 ** (db / 10.0), bool(p_h - floor < floor_margin_db), p_h
-            )
+            cells[lam_h] = CrosstalkCell(db, 100.0 * 10.0 ** (db / 10.0), upper, p_h)
         rows.append(CrosstalkRow(lam_g, k_g, p_g, floor, cells))
     return rows

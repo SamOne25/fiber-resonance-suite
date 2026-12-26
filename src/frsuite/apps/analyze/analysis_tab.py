@@ -4,8 +4,12 @@ The opened files and the selected sweeps come from the *Data* panel (shared by a
 decision E6); files can also be dropped on this tab or opened from the *File browser*.
 The analysis parameters are edited in the *Analysis parameters* panel and apply to every view.
 
-Views: View · Peak / line width · Frequency scan · FreqScan view · FBG finder · Temperature /
-strain · Trend / threshold · Hop / A-B comparison · Compare files.
+Views (two rows of tabs):
+
+* **FreqScan**, **ParamScan** (with the single spectra) - one measurement as tiles,
+* **Compare** - Plot builder · Scan values · Trend / threshold · Compare files,
+* **Tools** - View · Peak / line width · FBG finder · Hop / A-B comparison.
+
 Only the visible view is recalculated; the others follow when shown.
 
 Exports (toolbar and menu *Analysis*):
@@ -56,21 +60,29 @@ from frsuite.apps.analyze.compare_page import ComparePage
 from frsuite.apps.analyze.compute import AnalysisParams, SweepRef
 from frsuite.apps.analyze.dtscan_page import DtScanPage
 from frsuite.apps.analyze.fbg_page import FbgPage
-from frsuite.apps.analyze.freqscan_page import FreqScanPage
 from frsuite.apps.analyze.hop_page import HopPage
 from frsuite.apps.analyze.notes_dialog import EditNotesDialog
+from frsuite.apps.analyze.panels import PanelPage
 from frsuite.apps.analyze.params_panel import ParamsPanel
 from frsuite.apps.analyze.peak_page import PeakPage
+from frsuite.apps.analyze.plot_page import PlotPage
+from frsuite.apps.analyze.sensor import SHOW_SENSORS
 from frsuite.apps.analyze.sensor_page import SensorPage
+from frsuite.apps.analyze.series_page import ParamScanPage
+from frsuite.apps.analyze.sweeps_page import SweepsPage
 from frsuite.apps.analyze.trend_page import TrendPage
+from frsuite.apps.analyze.values_page import ScanValuesPage
 from frsuite.apps.analyze.view_page import ViewPage
 from frsuite.core.settings import Settings
 from frsuite.gui_common.data_panel import DataPanel
 from frsuite.gui_common.figure_export import export_figure
+from frsuite.gui_common.theme import show_pressed
 from frsuite.gui_common.tooltips import set_tip
 from frsuite.io import MeasurementFile, open_measurement
 from frsuite.io.export_csv import CsvFormat, export_metadata, export_results
 from frsuite.io.notes import save_notes
+from frsuite.io.range_kinds import KindList
+from frsuite.io.saved_analysis import AnalysisStore
 
 __all__ = ["AnalysisTab", "ResultsExportDialog", "export_parameters"]
 
@@ -172,6 +184,8 @@ class AnalysisTab(QWidget):
 
     message = Signal(str, str)
     """(level, text) for the notification bar."""
+    parameters_requested = Signal()
+    """The panel *Analysis parameters* should open."""
     help_requested = Signal(str, str)
     """(document, anchor) to show in the help panel."""
 
@@ -185,6 +199,8 @@ class AnalysisTab(QWidget):
         """Create the tab."""
         super().__init__(parent)
         self.setAcceptDrops(True)
+        # the widest view must not set the width of the window on the other tabs
+        self.setMinimumWidth(720)
         self.settings = settings
         self.data_panel = data_panel
         self.params_panel = params_panel
@@ -198,35 +214,72 @@ class AnalysisTab(QWidget):
         raw_btn = QPushButton("Export raw data ...")
         set_tip(raw_btn, "analysis.export_raw")
         fig_btn = QPushButton("Export figure ...")
+        params_btn = QPushButton("Parameters ...")
+        set_tip(params_btn, "analysis.parameters")
+        params_btn.clicked.connect(self.parameters_requested)
         batch_btn = QPushButton("Reports ...")
         set_tip(batch_btn, "analysis.batch")
         explain_btn = QPushButton("How was this calculated? ...")
         set_tip(explain_btn, "analysis.explain")
         set_tip(fig_btn, "analysis.export_figure")
+        self.data_btn = QPushButton("Data")
+        self.data_btn.setCheckable(True)
+        show_pressed(self.data_btn)
+        self.data_btn.setChecked(True)
+        set_tip(self.data_btn, "analysis.data")
         self.status = QLabel()
         bar = QHBoxLayout()
-        for b in (open_btn, notes_btn, explain_btn):
+        for b in (self.data_btn, open_btn, notes_btn, params_btn, explain_btn):
             bar.addWidget(b)
         bar.addWidget(self.status, 1)
         for b in (batch_btn, res_btn, raw_btn, fig_btn):
             bar.addWidget(b)
 
         cal_path = params_panel.path.with_name("calibrations.json") if params_panel.path else None
-        self.sensors = SensorPage(self, cal_path)
-        self.pages: list[AnalysisPage] = [
-            ViewPage(self),
-            PeakPage(self),
-            FreqScanPage(self),
-            DtScanPage(self),
-            FbgPage(self),
-            self.sensors,
-            TrendPage(self),
-            HopPage(self),
-            ComparePage(self),
+        self.sensors = SensorPage(self, cal_path) if SHOW_SENSORS else None
+        self.store = AnalysisStore(self.notify)
+        self.kinds = KindList(
+            params_panel.path.with_name("range_kinds.json") if params_panel.path else None
+        )
+        self.dtscan = DtScanPage(self)
+        self.plot_page = PlotPage(self)
+        self.sweeps_page = SweepsPage(self)
+        self.sweeps_page.builder_btn.clicked.connect(self._to_plot_builder)
+        self.groups: list[tuple[str, list[AnalysisPage]]] = [
+            ("", [self.dtscan]),
+            ("", [ParamScanPage(self)]),
+            (
+                "Compare",
+                [
+                    self.sweeps_page,
+                    self.plot_page,
+                    ScanValuesPage(self, self.dtscan.evaluated_scan),
+                    TrendPage(self),
+                    ComparePage(self),
+                ],
+            ),
+            (
+                "Tools",
+                [
+                    ViewPage(self),
+                    PeakPage(self),
+                    FbgPage(self),
+                    *([self.sensors] if self.sensors is not None else []),
+                    HopPage(self),
+                ],
+            ),
         ]
+        self.pages: list[AnalysisPage] = [p for _name, pages in self.groups for p in pages]
         self.tabs = QTabWidget()
-        for p in self.pages:
-            self.tabs.addTab(p, p.title)
+        for name, pages in self.groups:
+            if not name:
+                self.tabs.addTab(pages[0], pages[0].title)
+                continue
+            inner = QTabWidget()
+            for p in pages:
+                inner.addTab(p, p.title)
+            inner.currentChanged.connect(lambda _i: self.refresh_current())
+            self.tabs.addTab(inner, name)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(4, 4, 4, 4)
         lay.addLayout(bar)
@@ -238,6 +291,7 @@ class AnalysisTab(QWidget):
         self._timer.setInterval(60)
         self._timer.timeout.connect(self.refresh_current)
 
+        self.data_panel.compare_requested.connect(self.compare)
         open_btn.clicked.connect(self.data_panel._ask_files)
         notes_btn.clicked.connect(self.edit_notes)
         res_btn.clicked.connect(self.export_results_dialog)
@@ -277,11 +331,22 @@ class AnalysisTab(QWidget):
         tree.blockSignals(True)
         tree.clearSelection()
         first = None
+        whole = set()  # all sweeps of a file: select the file, its list stays closed
+        for k, opened in enumerate(self.data_panel.files):
+            top = tree.topLevelItem(k)
+            if (
+                top is not None
+                and opened.n_sweeps
+                and all((id(opened), i) in wanted for i in range(opened.n_sweeps))
+            ):
+                top.setSelected(True)
+                whole.add(k)
+                first = first or top
         it = QTreeWidgetItemIterator(tree)
         while it.value():
             item = it.value()
             data = item.data(0, Qt.ItemDataRole.UserRole)
-            if data is not None and data[1] is not None:
+            if data is not None and data[1] is not None and int(data[0]) not in whole:
                 fi, si = int(data[0]), int(data[1])
                 mf = self.data_panel.files[fi] if fi < len(self.data_panel.files) else None
                 if mf is not None and (id(mf), si) in wanted and index.get(id(mf)) == fi:
@@ -295,6 +360,24 @@ class AnalysisTab(QWidget):
         if first is not None:
             tree.scrollToItem(first)
         tree.itemSelectionChanged.emit()
+
+    def compare(self, refs: Sequence[SweepRef], kind: str | None = None) -> None:
+        """Add sweeps to *Compare sweeps*; with ``kind`` the list is opened with these curves."""
+        if not refs:
+            return
+        new = self.sweeps_page.add(refs, kind)
+        if kind is not None:
+            self.show_page(self.sweeps_page)
+            return
+        n = len(self.sweeps_page.entries)
+        self.message.emit("success", f"{new} sweep(s) added, {n} in Compare > Compare sweeps")
+
+    def _to_plot_builder(self) -> None:
+        """Draw the ticked sweeps of *Compare sweeps* in the plot builder."""
+        self.plot_page.take(
+            self.sweeps_page.ticked_groups(), str(self.sweeps_page.kind.currentData())
+        )
+        self.show_page(self.plot_page)
 
     def show_help(self, doc: str, anchor: str = "") -> None:
         """Ask the main window to show a help topic."""
@@ -312,15 +395,24 @@ class AnalysisTab(QWidget):
         """Exclusion zone drawn in the peak view."""
         self.params_panel.set_exclusion_range(rng)
 
+    def set_params(self, params: AnalysisParams) -> None:
+        """Use other analysis parameters in all views."""
+        self.params_panel.set_params(params)
+
+    def notify(self, level: str, text: str) -> None:
+        """Show a message in the notification bar."""
+        self.message.emit(level, text)
+
     # ------------------------------------------------------------------ refresh
     def invalidate(self) -> None:
         """Mark every view as outdated and redraw the visible one (debounced)."""
+        self.store.keep_only(mf.path for mf in self.data_panel.files)
         self._dirty = set(range(len(self.pages)))
         self._timer.start()
 
     def refresh_current(self) -> None:
         """Recalculate the visible view if it is outdated."""
-        k = self.tabs.currentIndex()
+        k = self.pages.index(self.current_page)
         sel = self.selection()
         files = len(selected_files(sel))
         self.status.setText(
@@ -351,6 +443,12 @@ class AnalysisTab(QWidget):
                 log.warning("Values of %s cannot be read: %s", mf.name, exc)
         self.params_panel.show_file_values(rbw, points, span)
 
+    def save_layout(self) -> None:
+        """Keep the arrangement of the tiles (when the window closes)."""
+        for page in self.pages:
+            if isinstance(page, PanelPage):
+                page.save_layout()
+
     def _files_changed(self) -> None:
         open_ids = {id(mf) for mf in self.data_panel.files}
         for key in [k for k in compute._cache if k[0] not in open_ids]:
@@ -360,7 +458,21 @@ class AnalysisTab(QWidget):
     @property
     def current_page(self) -> AnalysisPage:
         """The visible view."""
-        return self.pages[self.tabs.currentIndex()]
+        w = self.tabs.currentWidget()
+        page = w.currentWidget() if isinstance(w, QTabWidget) else w
+        assert isinstance(page, AnalysisPage)
+        return page
+
+    def show_page(self, page: AnalysisPage | int) -> None:
+        """Show a view (or its number in :attr:`pages`), also inside *Compare* or *Tools*."""
+        target = self.pages[page] if isinstance(page, int) else page
+        for k, (_name, pages) in enumerate(self.groups):
+            if target in pages:
+                inner = self.tabs.widget(k)
+                if isinstance(inner, QTabWidget):
+                    inner.setCurrentWidget(target)
+                self.tabs.setCurrentIndex(k)
+        self.refresh_current()
 
     # ------------------------------------------------------------------ drag & drop
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802 - Qt API
@@ -476,9 +588,8 @@ class AnalysisTab(QWidget):
 
     def batch_dialog(self, folder: Path | None = None) -> BatchDialog:
         """Evaluate a folder or the opened files: PDF reports and tables."""
-        dlg = BatchDialog(
-            self.settings, self.params, self.sensors.calibrations, self.files(), folder, self
-        )
+        calibrations = self.sensors.calibrations if self.sensors is not None else []
+        dlg = BatchDialog(self.settings, self.params, calibrations, self.files(), folder, self)
         dlg.open()
         return dlg
 

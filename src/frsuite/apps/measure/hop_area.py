@@ -33,6 +33,7 @@ from frsuite.acquisition.plan import MAX_HOP_FREQUENCIES, HopPlan, PlanError
 from frsuite.apps.measure.control_bar import format_duration
 from frsuite.apps.measure.live_eval import quantity_value
 from frsuite.core.favorites import FavoriteStore
+from frsuite.gui_common.plot_help import add_plot_help
 from frsuite.gui_common.plots import make_plot, pen
 from frsuite.gui_common.tooltips import set_tip
 
@@ -114,10 +115,12 @@ class HopArea(QWidget):
         self.spectra_plot = make_plot(
             "Wavelength [nm]", "Power [dBm]", "Latest spectrum per frequency"
         )
+        add_plot_help(self.spectra_plot, "Running frequency hop")
         self.spectra_plot.addLegend(offset=(5, 5))
         self.trend_plot = make_plot(
             "Time [s]", "Peak wavelength [nm]", "Peak wavelength per frequency"
         )
+        add_plot_help(self.trend_plot, "Running frequency hop")
         self.trend_plot.addLegend(offset=(5, 5))
         self.spec_curves: dict[int, Any] = {}
         self.trend_curves: dict[int, Any] = {}

@@ -261,21 +261,31 @@ def _show(window, title: str):  # type: ignore[no-untyped-def]
 def test_analysis_tab_replaces_placeholder(window) -> None:  # type: ignore[no-untyped-def]
     assert window.tabs.currentWidget() is window.analysis
     assert [p.title for p in window.analysis.pages] == [
+        "FreqScan",
+        "ParamScan",
+        "Compare sweeps",
+        "Plot builder",
+        "Scan values",
+        "Trend / threshold",
+        "Compare files",
         "View",
         "Peak / line width",
-        "Frequency scan",
-        "FreqScan view",
         "FBG finder",
-        "Temperature / strain",
-        "Trend / threshold",
         "Hop / A-B comparison",
-        "Compare files",
+    ]
+    tabs = window.analysis.tabs
+    assert [tabs.tabText(i) for i in range(tabs.count())] == [
+        "FreqScan",
+        "ParamScan",
+        "Compare",
+        "Tools",
     ]
     assert {"files", "analysis_params"} <= set(window.docks.docks)
     # every view copes with an empty selection
     for k in range(len(window.analysis.pages)):
         window.show_analysis_page(k)
         window.analysis.refresh_current()
+        assert window.analysis.current_page is window.analysis.pages[k]
         assert window.analysis.pages[k].table()[0] == []
 
 
@@ -332,16 +342,20 @@ def test_params_panel_applies_and_persists(window, tmp_path: Path) -> None:  # t
 
 
 @pytest.mark.gui
-def test_freqscan_page(window, files: dict[str, Path]) -> None:  # type: ignore[no-untyped-def]
+def test_length_tiles_of_the_freqscan_view(window, files: dict[str, Path]) -> None:  # type: ignore[no-untyped-def]
+    from PySide6.QtCore import QPointF
+
     _open(window, [files["scan"]])
-    page = _show(window, "Frequency scan")
+    view = _show(window, "FreqScan")
+    page = view.lengths
     assert page.data is not None
     assert page.data.n == 21
     assert page.n.value() == 1
+    assert [round(c) for c, _ in page.centres] == [1545, 1555]  # the bands of the view
     page.nominal.setText("1545; 1555")
     page.detect()
     assert [round(c) for c, _ in page.centres] == [1545, 1555]
-    rows, extra = page.table()
+    rows, extra = view.table()
     assert len(rows) == 21
     assert {r["grating [nm]"] is not None for r in rows} == {True}
     mid = min(rows, key=lambda r: abs(r["f [Hz]"] - F0))
@@ -349,13 +363,41 @@ def test_freqscan_page(window, files: dict[str, Path]) -> None:  # type: ignore[
     assert extra["harmonic n (f_GF = f / n)"] == 1
     assert page.cross.rowCount() == 2
     page.corrected.setChecked(True)
-    for k in range(page.views.count()):
-        page.views.setCurrentIndex(k)
-    assert page.views.currentWidget() is page.cross
-    page.views.setCurrentIndex(0)
+    view.toggles["points"].setChecked(True)  # the only tile that is off at first
+    assert all(view.shows(k) for k in ("length", "heat", "points", "mark"))
+    assert "cross" not in view.toggles  # switched off, see docs/parked/crosstalk.md
+    assert view.heat_x.currentIndex() == 0
+    view.heat_x.setCurrentIndex(2)  # same heatmap over the corrected fiber length
+    assert view.heat_stack.currentWidget() is page.heat_plot
+    page.corrected.setChecked(False)
+    assert view.heat_x.currentIndex() == 1
+    lengths = page.lmap.length_m
+    rect = page.heat_img.mapRectToParent(page.heat_img.boundingRect())
+    assert rect.left() == pytest.approx(float(np.nanmin(lengths)))
+    assert rect.right() == pytest.approx(float(np.nanmax(lengths)))
+    page.corrected.setChecked(True)
+    # without a click: spectrum of the strongest point, then of the one under the mouse
+    assert page.current == int(np.argmax(page.data.peak_dbm))
+    assert view.current == int(page.data.sweep_index[page.current])
+    view.grey.setChecked(False)
+    assert len(view.p_spec.getPlotItem().listDataItems()) == 1
+    vb = page.scan_plot.getPlotItem().getViewBox()
+    vb.autoRange()
+    level = float(np.mean(vb.viewRange()[1]))
+    page._hover(page.scan_plot, vb.mapViewToScene(QPointF(float(page.data.f_hz[3]), level)))
+    assert page.current == 3
+    assert view.current == int(page.data.sweep_index[3])
+    curve = view.p_spec.getPlotItem().listDataItems()[0]
+    sweep = page.mf.sweep_spectrum(int(page.data.sweep_index[3]))
+    assert np.array_equal(curve.yData, sweep[:, 1])
     page.pinned = [0, 5]
     page._draw()
-    assert len(page.plot_widgets()) == 2  # peak scan + pinned spectra
+    page.on_pins()
+    assert len(view.p_spec.getPlotItem().listDataItems()) == 3  # chosen + two pinned spectra
+    view.select_sweep(10)  # another tile chose a sweep: the mark follows
+    assert int(page.data.sweep_index[page.current]) == 10
+    page.scan_axis.setCurrentIndex(1)
+    assert "f_GF" in page.scan_plot.getPlotItem().getAxis("bottom").labelText
     # L1: length cursor and markers A/B in the peak scan
     cur = page.cursors["scan"]
     cur.hover_at(F0)
@@ -368,10 +410,10 @@ def test_freqscan_page(window, files: dict[str, Path]) -> None:  # type: ignore[
     assert lb == pytest.approx(1010.0)
     assert "ΔL = L_B − L_A = 10.00 m" in cur.text()
     assert cur.text().count("to grating") == 2
-    extra = page.table()[1]
+    extra = view.table()[1]
     assert extra["ΔL = L_B - L_A [m]"] == pytest.approx(10.0)
     page.markers.setChecked(False)
-    assert "ΔL = L_B - L_A [m]" not in page.table()[1]
+    assert "ΔL = L_B - L_A [m]" not in view.table()[1]
 
 
 def test_format_length() -> None:

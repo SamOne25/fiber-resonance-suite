@@ -45,6 +45,7 @@ class DockManager:
         self.layout_file = layout_file
         self.docks: dict[str, QDockWidget] = {}
         self._default_state: QByteArray | None = None
+        self._default_floating: set[str] = set()
         window.setDockOptions(
             QMainWindow.DockOption.AllowNestedDocks
             | QMainWindow.DockOption.AllowTabbedDocks
@@ -71,7 +72,8 @@ class DockManager:
             | QDockWidget.DockWidgetFeature.DockWidgetMovable
             | QDockWidget.DockWidgetFeature.DockWidgetFloatable
         )
-        dock.setToolTip("Drag the title to move the panel; double-click it to undock or dock back.")
+        tip = "Drag the title to move the panel; double-click it to undock or dock back."
+        dock.setToolTip(tip)
         self.window.addDockWidget(_AREAS[area], dock)
         dock.setVisible(visible)
         self.docks[key] = dock
@@ -89,17 +91,28 @@ class DockManager:
             action: QAction = dock.toggleViewAction()
             menu.addAction(action)
 
+    def shown(self) -> set[str]:
+        """Panels that are switched on (also those behind another tab), without own windows."""
+        return {k for k, d in self.docks.items() if not d.isHidden() and not d.isFloating()}
+
+    def show_only(self, keys: set[str]) -> None:
+        """Show exactly these panels in the window; undocked ones stay as they are."""
+        for key, dock in self.docks.items():
+            if not dock.isFloating() and dock.isHidden() == (key in keys):
+                dock.setVisible(key in keys)
+
     # ------------------------------------------------------------------ persistence
     def remember_default(self) -> None:
         """Store the arrangement right after creating the panels (for "Reset layout")."""
         self._default_state = self.window.saveState()
+        self._default_floating = {k for k, d in self.docks.items() if d.isFloating()}
 
     def reset(self) -> None:
         """Back to the arrangement of the first start."""
         if self._default_state is not None:
             self.window.restoreState(self._default_state)
-            for dock in self.docks.values():
-                if dock.isFloating():
+            for key, dock in self.docks.items():
+                if dock.isFloating() and key not in self._default_floating:
                     dock.setFloating(False)
 
     def _read(self) -> dict[str, dict[str, str]]:
@@ -137,10 +150,10 @@ class DockManager:
         data[self.LAST] = self._capture()
         self._write(data)
 
-    def restore_last(self) -> bool:
-        """Restore the arrangement of the last session."""
+    def restore_last(self, geometry: bool = True) -> bool:
+        """Restore the arrangement of the last session (``geometry``: and the window size)."""
         entry = self._read().get(self.LAST)
-        return self._apply(entry, geometry=True) if entry else False
+        return self._apply(entry, geometry=geometry) if entry else False
 
     def layout_names(self) -> list[str]:
         """Names of the saved layouts."""

@@ -5,13 +5,17 @@ levels), hints with "Don't show again", the notification bar, the log, the instr
 the profile editor, the SCPI console and the data panel with both CSV exports. Stage 6 adds the
 measurement tab with its panels (measurement settings, measurement modes, scope). Stage 7 adds
 the analysis tab with the file browser and the analysis parameters as panels. The overview tab
-shows all instruments together as tiles (OSA spectrum, scope, function generator), the
-instrument control tab sets them (BETA).
+shows all instruments together as tiles (OSA spectrum, scope, function generator).
+
+Every tab has its own set of panels (:data:`TAB_PANELS` at the first start), so what is only
+needed for measuring takes no space elsewhere. Connecting and operating the instruments
+(BETA) is one panel, opened with the button *Instruments* at the top right.
 """
 
 from __future__ import annotations
 
 import functools
+import json
 import logging
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -76,6 +80,13 @@ TITLES = {
     "analyze": "Fiber Resonance Suite - Analyze",
 }
 
+TAB_PANELS: dict[str, set[str]] = {
+    "overview": set(),
+    "measure": {"measure_settings", "measure_modes"},
+    "analysis": {"data", "files"},
+}
+"""Panels of every main tab at the first start; later the ones used last."""
+
 CONTEXT_HELP: dict[str, tuple[str, str, str]] = {
     "measure": ("user_guide.md", "Measuring", ""),
     "overview": ("user_guide.md", "Overview", ""),
@@ -83,9 +94,11 @@ CONTEXT_HELP: dict[str, tuple[str, str, str]] = {
     "View": ("user_guide.md", "View", "Analysing"),
     "Peak / line width": ("user_guide.md", "Peak / line width", "Analysing"),
     "FBG finder": ("user_guide.md", "FBG finder", "Analysing"),
-    "Temperature / strain": ("user_guide.md", "Temperature / strain", "Analysing"),
-    "Frequency scan": ("user_guide.md", "Frequency scan", "Analysing"),
-    "FreqScan view": ("user_guide.md", "FreqScan view", "Analysing"),
+    "FreqScan": ("user_guide.md", "FreqScan", "Analysing"),
+    "ParamScan": ("user_guide.md", "ParamScan and single spectra", "Analysing"),
+    "Compare sweeps": ("user_guide.md", "Compare sweeps", "Analysing"),
+    "Plot builder": ("user_guide.md", "Plot builder", "Analysing"),
+    "Scan values": ("user_guide.md", "Scan values", "Analysing"),
     "Trend / threshold": ("user_guide.md", "Trend / threshold", "Analysing"),
     "Hop / A-B comparison": ("user_guide.md", "Hop / A-B comparison", "Analysing"),
     "Compare files": ("user_guide.md", "Compare files", "Analysing"),
@@ -117,6 +130,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.settings = settings
         self.app_name = app_name
+        apply_theme(_app(), str(settings.get("general.theme")))  # the plots take their colours now
         self._feedback_asked: set[str] = set()
         self.setWindowTitle(
             TITLES.get(app_name, "Fiber Resonance Suite") + (" (demo mode)" if demo else "")
@@ -148,13 +162,12 @@ class MainWindow(QMainWindow):
         self.analysis = AnalysisTab(settings, self.data_panel, self.params_panel)
         self.overview = OverviewTab(
             self.measure,
-            lambda key: self.docks.show(key),
+            self.show_panel,
             lambda: self.tabs.setCurrentWidget(self.measure),
         )
         self.tabs = QTabWidget()
         self.tabs.addTab(self.overview, "Overview")
         self.tabs.addTab(self.measure, "Measurement")
-        self.tabs.addTab(self.measure.instrument_control, "Instrument control")
         self.tabs.addTab(self.analysis, "Analysis")
         self.simulation = SimulationStarter(cfg / "logs" / "pulse_simulation.log", self)
         self.simulation_button = QPushButton("Pulse simulation")
@@ -163,9 +176,13 @@ class MainWindow(QMainWindow):
         self.tour_button = QPushButton("Tour")
         set_tip(self.tour_button, "help.tour")
         self.tour_button.clicked.connect(self.start_tour)
+        self.instruments_button = QPushButton("Instruments")
+        set_tip(self.instruments_button, "tools.instruments")
+        self.instruments_button.clicked.connect(self.toggle_instruments)
         corner = QWidget()
         row = QHBoxLayout(corner)
         row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.instruments_button)
         row.addWidget(self.simulation_button)
         row.addWidget(self.tour_button)
         self.tabs.setCornerWidget(corner)
@@ -176,7 +193,8 @@ class MainWindow(QMainWindow):
         if only and app_name == "measure":
             self.tabs.setTabVisible(self.tabs.indexOf(self.analysis), False)
         elif only and app_name == "analyze":
-            for tab in (self.overview, self.measure, self.measure.instrument_control):
+            self.instruments_button.hide()
+            for tab in (self.overview, self.measure):
                 self.tabs.setTabVisible(self.tabs.indexOf(tab), False)
         central = QWidget()
         cl = QVBoxLayout(central)
@@ -187,37 +205,35 @@ class MainWindow(QMainWindow):
 
         # panels
         self.instrument_panel = InstrumentPanel(self.instruments)
+        self.instrument_tabs = QTabWidget()  # connect once, then only needed to operate them
+        self.instrument_tabs.addTab(self.instrument_panel, "Connect")
+        self.instrument_tabs.addTab(self.measure.instrument_control, "Operate")
         self.console = ConsolePanel(self.instruments)
         self.profile_editor = ProfileEditor(cfg / "profiles")
         self.log_panel = LogPanel()
         self.help_panel = HelpPanel()
         self.docks = DockManager(self, cfg / "layouts.json")
-        analyze = app_name == "analyze"
-        measure = app_name == "measure"
-        self.docks.add("data", "Data", self.data_panel, "left", visible=not measure)
-        self.docks.add("files", "File browser", self.file_browser, "left", visible=not measure)
+        self._panels_file = cfg / "tab_panels.json"
+        self._tab_panels = {k: set(v) for k, v in TAB_PANELS.items()}
+        # hidden until their tab is shown: Qt leaves a stray tab bar of stacked panels otherwise
+        self.docks.add("data", "Data", self.data_panel, "left", visible=False)
+        self.docks.add("files", "File browser", self.file_browser, "left", visible=False)
         self.docks.add(
-            "analysis_params", "Analysis parameters", self.params_panel, "right", visible=analyze
+            "analysis_params", "Analysis parameters", self.params_panel, "right", visible=False
         )
-        self.docks.add(
-            "instruments", "Instruments", self.instrument_panel, "right", visible=not analyze
-        )
+        self.docks.add("instruments", "Instruments", self.instrument_tabs, "right", visible=False)
         self.docks.add("console", "SCPI console", self.console, "bottom", visible=False)
         self.docks.add("profiles", "Profile editor", self.profile_editor, "right", visible=False)
-        self.docks.add("log", "Log", self.log_panel, "bottom", visible=True)
+        self.docks.add("log", "Log", self.log_panel, "bottom", visible=False)
         self.docks.add("help", "Help", self.help_panel, "right", visible=False)
         self.docks.add(
             "measure_settings",
             "Measurement settings",
             self.measure.settings_widget,
             "left",
-            visible=not analyze,
         )
-        self.docks.add(
-            "measure_modes", "Measurement modes", self.measure.modes, "right", visible=not analyze
-        )
+        self.docks.add("measure_modes", "Measurement modes", self.measure.modes, "right")
         self.docks.add("scope", "Scope", self.measure.scope, "right", visible=False)
-        self.tabifyDockWidget(self.docks.docks["instruments"], self.docks.docks["measure_modes"])
         self.tabifyDockWidget(self.docks.docks["measure_modes"], self.docks.docks["scope"])
         self.tabifyDockWidget(
             self.docks.docks["measure_modes"], self.docks.docks["analysis_params"]
@@ -225,8 +241,12 @@ class MainWindow(QMainWindow):
         self.tabifyDockWidget(self.docks.docks["data"], self.docks.docks["files"])
         self.docks.docks["measure_modes"].raise_()
         self.docks.docks["data"].raise_()
+        self._float_instruments()
         self.docks.remember_default()
-        self.docks.restore_last()
+        if self._read_tab_panels():  # else: an arrangement of a version without panels per tab
+            self.docks.restore_last()
+        self._shown_tab = self._tab_key()
+        self.docks.show_only(self._tab_panels[self._shown_tab])
 
         self.tooltip_filter = install_tooltips(
             _app(), lambda: bool(self.settings.get("help.extended_tooltips")), self
@@ -236,7 +256,6 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(
             f"Fiber Resonance Suite {__version__}" + ("  |  demo mode" if demo else "")
         )
-        apply_theme(_app(), str(settings.get("general.theme")))
         for w in settings.warnings + self.favorites.warnings:
             self.notifications.notify(w, "warning")
         self.measure.message.connect(lambda level, text: self.notifications.notify(text, level))
@@ -246,6 +265,8 @@ class MainWindow(QMainWindow):
         self.instruments.connection_failed.connect(self._connection_failed)
         self.instruments.warning.connect(lambda text: self.notifications.notify(text, "warning"))
         self.instruments.changed.connect(self._check_new_instrument)
+        self.instruments.changed.connect(lambda _role: self._show_connected())
+        self._show_connected()
         self.instrument_panel.new_requested.connect(self.new_instrument)
         self.profile_editor.saved.connect(self._profile_saved)
         self.measure.instrument_control.limits_requested.connect(
@@ -257,10 +278,16 @@ class MainWindow(QMainWindow):
         self.measure.scope.saved.connect(lambda path: self.data_panel.open_paths([path]))
         self.analysis.message.connect(lambda level, text: self.notifications.notify(text, level))
         self.analysis.help_requested.connect(self.show_help)
+        self._list_panels = {"data", "files"}  # panels hidden by the button Data
+        self.analysis.data_btn.clicked.connect(self._toggle_data)
+        for key in ("data", "files"):
+            self.docks.docks[key].visibilityChanged.connect(lambda _on: self._show_data_state())
+        self._show_data_state()
+        self.analysis.parameters_requested.connect(lambda: self.show_panel("analysis_params"))
         self.file_browser.open_requested.connect(self._open_from_browser)
         self.tabs.currentChanged.connect(self._tab_changed)
         self.tour: Tour | None = None
-        self._before_tour: tuple[QByteArray, int, int] | None = None
+        self._before_tour: tuple[QByteArray, int, int, dict[str, set[str]]] | None = None
         self._tour_at_show = show_startup_hints and not settings.hint_hidden(TOUR_HINT)
         if show_startup_hints:
             self._startup_checks()
@@ -294,7 +321,7 @@ class MainWindow(QMainWindow):
         self._action(m_layouts, "Save layout as ...", self._save_layout)
         self._layouts_menu = m_layouts.addMenu("Load layout")
         self._delete_menu = m_layouts.addMenu("Delete layout")
-        self._action(m_layouts, "Reset layout", self.docks.reset)
+        self._action(m_layouts, "Reset layout", self.reset_layout)
         self._fill_layout_menus()
         m_view.addSeparator()
         self.perf_action = QAction("Performance mode", self, checkable=True)
@@ -316,6 +343,8 @@ class MainWindow(QMainWindow):
 
         m_ana = mb.addMenu("&Analysis")
         for k, page in enumerate(self.analysis.pages):
+            if page is self.analysis.groups[2][1][0] or page is self.analysis.groups[3][1][0]:
+                m_ana.addSeparator()
             self._action(m_ana, page.title, functools.partial(self.show_analysis_page, k))
         m_ana.addSeparator()
         self._action(m_ana, "Analysis &parameters", lambda: self.docks.show("analysis_params"))
@@ -330,7 +359,8 @@ class MainWindow(QMainWindow):
         self._action(m_ana, "&Reports for a folder (PDF) ...", lambda: self.analysis.batch_dialog())
 
         m_tools = mb.addMenu("&Tools")
-        self._action(m_tools, "&Instruments ...", lambda: self.docks.show("instruments"))
+        self._action(m_tools, "&Instruments ...", lambda: self.show_panel("instruments"))
+        self._action(m_tools, "&Operate instruments ...", lambda: self.show_panel("control"))
         self._action(m_tools, "&New instrument with AI ...", self.new_instrument)
         self._action(m_tools, "SCPI &console", lambda: self.docks.show("console"))
         self._action(m_tools, "&Profile editor", lambda: self.docks.show("profiles"))
@@ -353,6 +383,7 @@ class MainWindow(QMainWindow):
         )
         self._action(m_help, "Guided &tour", self.start_tour)
         self._action(m_help, "&User guide", lambda: self.show_help("user_guide.md"))
+        self._action(m_help, "&Plots explained", lambda: self.show_help("plots.md"))
         self._action(m_help, "&Calculations", lambda: self.show_help("calculations.md"))
         self._action(m_help, "&Device profiles", lambda: self.show_help("device_profiles.md"))
         self._action(m_help, "Common &instruments", lambda: self.show_help("instruments.md"))
@@ -409,9 +440,15 @@ class MainWindow(QMainWindow):
         )
         if key:
             dlg.show_setting(key)
+        theme = str(self.settings.get("general.theme"))
         if dlg.exec():
             self._show_simulation_button()
-            apply_theme(_app(), str(self.settings.get("general.theme")))
+            new_theme = str(self.settings.get("general.theme"))
+            apply_theme(_app(), new_theme)
+            if new_theme != theme:
+                self.notifications.notify(
+                    "The plots take the new colours at the next start", "info"
+                )
             self.perf_action.setChecked(bool(self.settings.get("general.performance_mode")))
             self.tips_action.setChecked(bool(self.settings.get("help.extended_tooltips")))
 
@@ -442,12 +479,13 @@ class MainWindow(QMainWindow):
 
     def context_help(self) -> bool:
         """Help for the visible tab or analysis view (F1)."""
-        if self.tabs.currentWidget() is self.analysis:
+        focus = QApplication.focusWidget()
+        if focus is not None and self.measure.instrument_control.isAncestorOf(focus):
+            key = "control"
+        elif self.tabs.currentWidget() is self.analysis:
             key = self.analysis.current_page.title
         elif self.tabs.currentWidget() is self.overview:
             key = "overview"
-        elif self.tabs.currentWidget() is self.measure.instrument_control:
-            key = "control"
         else:
             key = "measure"
         doc, heading, after = CONTEXT_HELP.get(key, ("user_guide.md", "", ""))
@@ -537,7 +575,7 @@ class MainWindow(QMainWindow):
             self,
             self.settings,
             "startup.units",
-            extra_button=("Open instrument settings", lambda: self.docks.show("instruments")),
+            extra_button=("Open instrument settings", lambda: self.show_panel("instruments")),
         )
         self.check_interrupted()
 
@@ -558,7 +596,9 @@ class MainWindow(QMainWindow):
         self._before_tour = (
             self.saveState(),
             self.tabs.currentIndex(),
-            self.analysis.tabs.currentIndex(),
+            self.analysis.pages.index(self.analysis.current_page),
+            {k: set(v) for k, v in self._tab_panels.items()}
+            | {self._shown_tab: self.docks.shown()},
         )
         self.tour = Tour(self, tour_pages(self))
         self.tour.closed.connect(self._tour_closed)
@@ -578,11 +618,12 @@ class MainWindow(QMainWindow):
     def _leave_tour(self) -> None:
         self.tour = None
         if self._before_tour is not None:
-            state, tab, view = self._before_tour
+            state, tab, view, panels = self._before_tour
             self._before_tour = None
+            self.analysis.show_page(view)
             self.tabs.setCurrentIndex(tab)
-            self.analysis.tabs.setCurrentIndex(view)
             self.restoreState(state)
+            self._tab_panels = panels
 
     def check_interrupted(self) -> int:
         """Notify about interrupted measurements in the data folder; returns their number."""
@@ -667,15 +708,106 @@ class MainWindow(QMainWindow):
         self.notifications.notify(
             f"{ROLES[role]}: connection failed: {text}",
             "error",
-            ("Open instruments", functools.partial(self.docks.show, "instruments")),
+            ("Open instruments", functools.partial(self.show_panel, "instruments")),
         )
 
     def show_analysis_page(self, index: int) -> None:
         """Show the analysis tab with one of its views."""
         self.tabs.setCurrentWidget(self.analysis)
-        self.analysis.tabs.setCurrentIndex(index)
+        self.analysis.show_page(index)
+
+    # ------------------------------------------------------------------ panels per tab
+    def _tab_key(self) -> str:
+        w = self.tabs.currentWidget()
+        if w is self.analysis:
+            return "analysis"
+        return "measure" if w is self.measure else "overview"
+
+    def _switch_panels(self) -> None:
+        """Remember the panels of the tab that was left and show those of the new one."""
+        key = self._tab_key()
+        if key == self._shown_tab:
+            return
+        self._tab_panels[self._shown_tab] = self.docks.shown()
+        self._shown_tab = key
+        self.docks.show_only(self._tab_panels[key])
+
+    def _read_tab_panels(self) -> bool:
+        """Panels per tab of the last session; ``False`` if there are none yet."""
+        try:
+            data = json.loads(self._panels_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        if not isinstance(data, dict):
+            return False
+        for key in self._tab_panels:
+            if isinstance(data.get(key), list):
+                self._tab_panels[key] = {str(k) for k in data[key]} & set(self.docks.docks)
+        return True
+
+    def _save_tab_panels(self) -> None:
+        self._tab_panels[self._shown_tab] = self.docks.shown()
+        data = {k: sorted(v) for k, v in self._tab_panels.items()}
+        self._panels_file.parent.mkdir(parents=True, exist_ok=True)
+        self._panels_file.write_text(json.dumps(data, indent=1), encoding="utf-8")
+
+    def reset_layout(self) -> None:
+        """All panels back to their first place, on every tab."""
+        self.docks.reset()
+        self._tab_panels = {k: set(v) for k, v in TAB_PANELS.items()}
+        self.docks.show_only(self._tab_panels[self._shown_tab])
+        self.docks.docks["instruments"].hide()
+
+    def _float_instruments(self) -> None:
+        """The instruments panel is a window of its own that is closed after connecting."""
+        dock = self.docks.docks["instruments"]
+        dock.setFloating(True)
+        dock.resize(980, 680)
+        dock.hide()
+
+    def show_panel(self, key: str) -> None:
+        """Show a panel; ``control`` = the instruments panel with the page *Operate*."""
+        if key in ("instruments", "control"):
+            self.instrument_tabs.setCurrentIndex(1 if key == "control" else 0)
+            key = "instruments"
+        dock = self.docks.docks[key]
+        if key == "instruments" and dock.isFloating() and dock.isHidden():
+            corner = self.mapToGlobal(self.rect().topRight())
+            dock.move(corner.x() - dock.width() - 20, corner.y() + 90)
+        self.docks.show(key)
+
+    def toggle_instruments(self) -> None:
+        """Open or close the instruments panel (button at the top right)."""
+        dock = self.docks.docks["instruments"]
+        if dock.isHidden() or dock.visibleRegion().isEmpty():
+            connected = bool(self.instruments.connected())
+            self.show_panel("control" if connected else "instruments")
+        else:
+            dock.hide()
+
+    def _toggle_data(self, on: bool) -> None:
+        """Show or hide the panels with the files (button *Data* of the analysis)."""
+        keys = ("data", "files")
+        if on:
+            for key in self._list_panels:
+                self.docks.docks[key].setVisible(True)
+        else:
+            self._list_panels = {k for k in keys if not self.docks.docks[k].isHidden()} or {"data"}
+            for key in keys:
+                self.docks.docks[key].hide()
+
+    def _show_data_state(self) -> None:
+        shown = any(not self.docks.docks[k].isHidden() for k in ("data", "files"))
+        self.analysis.data_btn.setChecked(shown)
+
+    def _show_connected(self) -> None:
+        """Number of connected instruments on the button."""
+        used = [r for r in self.instruments.roles if r != "manual"]
+        n = len(set(self.instruments.connected()) & set(used))
+        self.instruments_button.setText(f"{'●' if n else '○'} Instruments {n}/{len(used)}")
 
     def _tab_changed(self, _index: int) -> None:
+        self._switch_panels()
         if self.tabs.currentWidget() is self.analysis:
             self.analysis.refresh_current()
 
@@ -713,6 +845,8 @@ class MainWindow(QMainWindow):
         self.measure.save_state()
         try:
             self.docks.save_last()
+            self._save_tab_panels()
+            self.analysis.save_layout()
         except OSError as exc:
             log.warning("Layout cannot be saved: %s", exc)
         self.instruments.save()

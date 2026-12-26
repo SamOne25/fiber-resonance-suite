@@ -31,7 +31,9 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
@@ -153,6 +155,8 @@ class DataPanel(QWidget):
     """List of opened measurement files and sweeps."""
 
     files_changed = Signal()
+    compare_requested = Signal(list)
+    """Sweeps ``(measurement, index)`` to add to *Compare sweeps*."""
 
     def __init__(self, settings: Settings, parent: QWidget | None = None) -> None:
         """Create the panel."""
@@ -162,8 +166,8 @@ class DataPanel(QWidget):
         self.settings = settings
         self.files: list[MeasurementFile] = []
 
-        open_btn = QPushButton("Open files ...")
-        folder_btn = QPushButton("Open folder ...")
+        open_btn = QPushButton("Files ...")
+        folder_btn = QPushButton("Folder ...")
         remove_btn = QPushButton("Remove")
         top = QHBoxLayout()
         set_tip(open_btn, "data.open")
@@ -181,26 +185,47 @@ class DataPanel(QWidget):
         split = QSplitter(Qt.Orientation.Vertical)
         split.addWidget(self.tree)
         split.addWidget(self.notes)
-        split.setSizes([400, 120])
-        raw_btn = QPushButton("Export raw data (CSV) ...")
-        set_tip(raw_btn, "data.export_raw")
-        res_btn = QPushButton("Export results (CSV) ...")
-        set_tip(res_btn, "data.export_results")
-        bottom = QHBoxLayout()
-        bottom.addWidget(raw_btn)
-        bottom.addWidget(res_btn)
+        split.setSizes([500, 80])
+        for column in (1, 3):  # mode and format: in the tooltip, the panel stays narrow
+            self.tree.setColumnHidden(column, True)
+        self.tree.header().setStretchLastSection(False)
+        self.tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.tree.setColumnWidth(2, 60)
+        self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(
+            lambda pos: self.context_menu().exec(self.tree.viewport().mapToGlobal(pos))
+        )
         lay = QVBoxLayout(self)
         lay.setContentsMargins(4, 4, 4, 4)
         lay.addLayout(top)
         lay.addWidget(split, 1)
-        lay.addLayout(bottom)
 
         open_btn.clicked.connect(self._ask_files)
         folder_btn.clicked.connect(self._ask_folder)
         remove_btn.clicked.connect(self.remove_selected)
         self.tree.itemSelectionChanged.connect(self._show_notes)
-        raw_btn.clicked.connect(self.export_raw_dialog)
-        res_btn.clicked.connect(self.export_results_dialog)
+
+    def context_menu(self) -> QMenu:
+        """Menu of the right mouse button for the selected sweeps."""
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        sel = self.selection()
+        n = f" ({len(sel)} sweeps)" if len(sel) > 1 else ""
+        for text, slot in (
+            (f"Add to Compare{n}", lambda: self.compare_requested.emit(sel)),
+            ("", None),
+            ("Export raw data (CSV) ...", self.export_raw_dialog),
+            ("Export results (CSV) ...", self.export_results_dialog),
+            ("", None),
+            ("Close file", self.remove_selected),
+        ):
+            if slot is None:
+                menu.addSeparator()
+                continue
+            action = menu.addAction(text)
+            action.setEnabled(bool(sel))
+            action.triggered.connect(lambda _on=False, f=slot: f())
+        return menu
 
     # ------------------------------------------------------------------ loading
     def open_paths(self, paths: Iterable[str | Path]) -> list[str]:
@@ -320,6 +345,7 @@ class DataPanel(QWidget):
             n_err = sum(1 for lv, _ in mf.notes if lv == "error")
             top = QTreeWidgetItem([mf.name, mf.meta.mode.value, str(mf.n_sweeps), mf.format])
             top.setData(0, Qt.ItemDataRole.UserRole, (fi, None))
+            top.setToolTip(0, f"{mf.name}\n{mf.meta.mode.value}, format {mf.format}")
             if n_err:
                 top.setForeground(0, Qt.GlobalColor.red)
                 top.setToolTip(0, f"{n_err} problem(s) while loading - see the notes below")
@@ -330,7 +356,6 @@ class DataPanel(QWidget):
                 child.setData(0, Qt.ItemDataRole.UserRole, (fi, si))
                 top.addChild(child)
             self.tree.addTopLevelItem(top)
-        self.tree.resizeColumnToContents(0)
 
     def _selected_items(self) -> list[tuple[int, int | None]]:
         out = []

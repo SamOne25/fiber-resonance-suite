@@ -43,6 +43,7 @@ from frsuite.apps.measure.live_eval import quantity_value
 from frsuite.core.favorites import FavoriteStore
 from frsuite.core.settings import Settings
 from frsuite.gui_common.beta import beta_badge
+from frsuite.gui_common.plot_help import add_plot_help
 from frsuite.gui_common.plots import make_plot, pen
 from frsuite.gui_common.tooltips import set_tip
 
@@ -171,6 +172,7 @@ class FrequencyScanArea(QWidget):
         form.addRow(self.preview)
 
         self.plot = make_plot("Frequency [Hz]", "Peak power [dBm]")
+        add_plot_help(self.plot, "Running frequency scan")
         self.plot.addLegend(offset=(-5, 5))
         self.curves: list[Any] = []
         self.x_axis = QComboBox()

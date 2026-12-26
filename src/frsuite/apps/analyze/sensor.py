@@ -18,9 +18,18 @@ import numpy.typing as npt
 from frsuite.analysis.fbg_finder import Grating
 from frsuite.analysis.sensing import Calibration, assign_calibrations
 
-__all__ = ["SensorSeries", "load_calibrations", "save_calibrations", "sensor_series"]
+__all__ = [
+    "SHOW_SENSORS",
+    "SensorSeries",
+    "load_calibrations",
+    "save_calibrations",
+    "sensor_series",
+]
 
 log = logging.getLogger(__name__)
+
+SHOW_SENSORS = False
+"""View *Temperature / strain* and its page in the reports; see ``docs/parked``."""
 
 FloatArray = npt.NDArray[np.float64]
 

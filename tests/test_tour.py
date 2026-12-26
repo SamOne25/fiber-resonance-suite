@@ -32,7 +32,7 @@ def _window(qtbot, settings: Settings, app: str = "suite", hints: bool = False) 
     return w
 
 
-@pytest.mark.parametrize(("app", "pages"), [("suite", 12), ("measure", 9), ("analyze", 5)])
+@pytest.mark.parametrize(("app", "pages"), [("suite", 14), ("measure", 9), ("analyze", 7)])
 def test_every_page_frames_something(qtbot, settings: Settings, app: str, pages: int) -> None:  # type: ignore[no-untyped-def]
     w = _window(qtbot, settings, app)
     w.docks.docks["instruments"].hide()

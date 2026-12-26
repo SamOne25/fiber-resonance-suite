@@ -121,7 +121,7 @@ def tab(qtbot, tmp_path: Path):  # type: ignore[no-untyped-def]
 
 def _show(tab, title: str):  # type: ignore[no-untyped-def]
     k = next(i for i, p in enumerate(tab.pages) if p.title == title)
-    tab.tabs.setCurrentIndex(k)
+    tab.show_page(k)
     tab.invalidate()
     tab.refresh_current()
     return tab.pages[k]
@@ -154,9 +154,19 @@ def test_rbw_and_points_in_the_panel(tab, tmp_path: Path) -> None:  # type: igno
 
 
 @pytest.mark.gui
-def test_finder_and_sensor_views(tab, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_finder_and_sensor_views(qtbot, monkeypatch, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    from frsuite.apps.analyze import analysis_tab
+    from frsuite.apps.analyze.params_panel import ParamsPanel
     from frsuite.apps.analyze.sensor_page import CalibrateDialog, SensorPage
+    from frsuite.core.settings import Settings
+    from frsuite.gui_common.data_panel import DataPanel
 
+    monkeypatch.setattr(analysis_tab, "SHOW_SENSORS", True)  # switched off in the program
+    settings = Settings(tmp_path / "settings.json")
+    data, params = DataPanel(settings), ParamsPanel(tmp_path / "analysis.json")
+    tab = analysis_tab.AnalysisTab(settings, data, params)
+    for w in (data, params, tab):
+        qtbot.addWidget(w)
     files = make_files(tmp_path)
     page = _show(tab, "FBG finder")
     assert "Select sweeps" in page.summary.text()

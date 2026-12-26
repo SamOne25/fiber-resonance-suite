@@ -51,6 +51,7 @@ from frsuite.apps.analyze.sensor import (
     sensor_series,
 )
 from frsuite.apps.analyze.trend_page import parse_float
+from frsuite.gui_common.plot_help import add_plot_help
 from frsuite.gui_common.plots import SERIES_COLORS, make_plot, pen
 from frsuite.gui_common.tooltips import set_tip
 
@@ -236,6 +237,7 @@ class SensorPage(AnalysisPage):
         self.info = QLabel()
         self.info.setWordWrap(True)
         self.plot = make_plot()
+        add_plot_help(self.plot, "Temperature / strain")
         self.plot.addLegend(offset=(10, 10))
         self.cal_table = QTableWidget(0, len(COLUMNS))
         self.cal_table.setHorizontalHeaderLabels(list(COLUMNS))

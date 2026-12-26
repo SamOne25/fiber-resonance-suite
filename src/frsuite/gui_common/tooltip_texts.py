@@ -291,7 +291,7 @@ The table is checked against the profile ranges before the start.
         "Read this channel with every sweep",
         "A measurement only reads the scope and never sets it: time base, scales, trigger "
         "level and offset are read and stored with the traces. To set the scope between "
-        "measurements use the tab *Instrument control*.",
+        "measurements use *Instruments → Operate*.",
     ),
     "scope.live": Tip("Read the scope periodically while no measurement runs"),
     "scope.snapshot": Tip("Read the recorded channels once"),
@@ -355,6 +355,11 @@ The table is checked against the profile ranges before the start.
         "wrong value.",
     ),
     # ================================================================== analysis tab
+    "analysis.data": Tip(
+        "Show or hide the list of files on the left",
+        "Without it the plots get the whole width; FreqScan and ParamScan choose the "
+        "measurement at the top.",
+    ),
     "analysis.open": Tip("Open measurement files (or drop files and folders here)"),
     "analysis.notes": Tip(
         "Edit notes, keywords, sweep notes and comments of the file",
@@ -510,8 +515,8 @@ Changes are stored and used again for gratings within 2 nm, also in the reports.
     "sensor.cal_table": Tip("Known value per sweep; empty rows are not used"),
     "analysis.batch": Tip(
         "Evaluate a whole folder: PDF report per measurement and tables",
-        "Uses the current analysis parameters and the stored calibrations for every file. The "
-        "measurements are only read, never changed.",
+        "Uses the current analysis parameters for every file. The measurements are only read, "
+        "never changed.",
     ),
     "batch.source": Tip("Evaluate a folder or the files opened in the Data panel"),
     "batch.folder": Tip("Folder with the measurements"),
@@ -674,8 +679,41 @@ Changes are stored and used again for gratings within 2 nm, also in the reports.
         "- **±** draws the line on both sides; the name is shown at the line.\n"
         "Example: `splice = 30 ns; reflector = ±3 m`. Empty = only Δt = 0.",
     ),
+    "fsdt.show_markers": Tip(
+        "Draw the markers in all scan plots; they are set in the tile Mark area"
+    ),
     "fsdt.n_g": Tip("Group index for ΔL, the markers and the fiber-length harmonic"),
-    "fsdt.file": Tip("Frequency scan shown in the FreqScan view"),
+    "fsdt.heat_x": Tip("Over Δt / ΔL / f like the other plots, or over the fiber length"),
+    "fsdt.mark": Tip("Open the tile in which ranges are marked and markers are set"),
+    "fsdt.save": Tip(
+        "Store the settings of this view beside the measurement; used when it is opened"
+    ),
+    "fsdt.saved": Tip("Settings stored beside the measurement (<name>.analysis.json)"),
+    "marks.table": Tip("Marked ranges: select one to move its edges, double-click to edit"),
+    "marks.background": Tip(
+        "Plot behind the marks",
+        "It repeats the plot of the view with its options (grating, CWL, colours ...).",
+    ),
+    "marks.tool_range": Tip("Drag across the sweeps to mark them; click a range to select it"),
+    "marks.tool_marker": Tip("Click to set the chosen marker (always: middle mouse button)"),
+    "marks.tool_sweep": Tip("Click to keep a sweep, drag to move the plot like in the other tiles"),
+    "marks.tool_distance": Tip("Two lines with their distance in Hz, ns and m"),
+    "marks.kind": Tip("Category of the next range (keys 1 to 9 in this tile)"),
+    "marks.configure": Tip("Own categories with name and colour; they are kept in the program"),
+    "distance.pick": Tip("Put this line on a marked range, or move it freely in the plot"),
+    "distance.point": Tip("Point of a range at which its line stands"),
+    "kinds.list": Tip("Categories in the order of their buttons; double-click to rename"),
+    "kinds.new": Tip("Add a category"),
+    "kinds.color": Tip("Colour of the selected category"),
+    "kinds.up": Tip("Move the selected category to the front"),
+    "kinds.down": Tip("Move the selected category to the back"),
+    "kinds.remove": Tip("Remove the selected category; its ranges keep the name"),
+    "kinds.default": Tip("The four categories of the first start"),
+    "marks.entry": Tip("Marker that is set by a click"),
+    "marks.markers": Tip("Markers of the setup parameters; double-click to rename or move one"),
+    "marks.remove_marker": Tip("Delete the selected marker; dependent ones keep their position"),
+    "marks.remove": Tip("Delete the selected range (Del)"),
+    "fsdt.file": Tip("Frequency scan shown in the tiles"),
     "fsdt.ref_band": Tip(
         "Grating band that defines the reference frequency f_ref (Δt = 0)",
         "f_ref is the frequency of the strongest lasing sweep of this band. **strongest** uses "
@@ -691,14 +729,6 @@ Changes are stored and used again for gratings within 2 nm, also in the reports.
         "The first number of every line is used; header lines are skipped. Only used if the "
         "file itself has no frequency per sweep.",
     ),
-    "fsdt.show": Tip("Show or hide this plot"),
-    "fsdt.map": Tip(
-        "Lasing window map of all frequency scans in the selection; click a row to open it",
-        "One row per scan. Bars: contiguous lasing ranges per grating on the Δt axis, each "
-        "relative to the main window of the same grating. Gaps up to max(3 frequency steps, "
-        "1.5 ns) are bridged, windows of a single sweep are dropped. Dark background: scanned "
-        "range.",
-    ),
     "fsdt.map_sort": Tip("Order of the rows in the lasing window map"),
     "fsdt.delta": Tip(
         "Peak wavelength as Δλ to the strongest sweep of the band (lasing points only)",
@@ -706,12 +736,153 @@ Changes are stored and used again for gratings within 2 nm, also in the reports.
         "in the same band.",
     ),
     "fsdt.deviation": Tip("Photodiode heatmap as deviation from the median pulse (blue/white/red)"),
+    "fsdt.wl_value": Tip(
+        "Highest measured point, or centre wavelength (CWL) of the line",
+        "The highest point can only lie on a measured wavelength and jumps between neighbouring "
+        "points of about the same level. **CWL** is the middle between the two outer edges of the "
+        "line 3 dB below its maximum, found between the points; only for lasing sweeps.",
+    ),
+    "fsdt.wl_band": Tip("Show all gratings, or zoom to one"),
+    "fsdt.wl_limits": Tip(
+        "Show the measured wavelengths and the RBW, to judge jumps of the wavelength",
+        "Blue lines: wavelengths the OSA measured. Orange: RBW around the strongest sweep. "
+        "Both are only visible with a single grating, so the reference band is chosen if *all* "
+        "is set.",
+    ),
+    "fsdt.wl_steps": Tip(
+        "Changes between neighbouring lasing sweeps that are within the resolution",
+        "The limit is the larger one of point spacing and RBW. Changes within it cannot be told "
+        "from the resolution of the OSA; larger ones have another reason, or the line is broad "
+        "or has several maxima.",
+    ),
+    "fsdt.pulse_mean": Tip("Mean photodiode pulse of all sweeps, to compare with the chosen one"),
     "fsdt.grey": Tip("Draw the strongest sweep of the scan in grey behind the chosen sweep"),
     "fsdt.heat_cmap": Tip("Colour map of the spectrum heatmap"),
     "fsdt.pd_cmap": Tip(
         "Colour map of the photodiode heatmap (deviation view stays blue/white/red)"
     ),
-    "fs.file": Tip("Frequency scan file to evaluate"),
+    # ================================================================== tiles, ParamScan
+    "panels.menu": Tip(
+        "Switch the tiles of this view on and off",
+        "Drag a title to move all tiles with their tabs, or a tab to move only this one. Drop it "
+        "on one of the four drop areas to put it there; anywhere else it becomes an own window. "
+        "The arrangement is kept for the next start.",
+    ),
+    "panels.title": Tip("Drag to move all tabs together; double-click: own window or back"),
+    "panels.window": Tip("Open these tabs as an own window, e.g. on a second screen"),
+    "panels.back": Tip("Bring the tiles back to their places in the view"),
+    "panels.maximise": Tip("Fill the screen with this window, or back to its size"),
+    "panels.close": Tip("Switch the tile in front off; the menu Tiles shows it again"),
+    "panels.reset": Tip("Put all tiles of this view back to their first place"),
+    "series.file": Tip("Measurement shown in the tiles"),
+    "series.previous": Tip("Previous measurement of this kind"),
+    "series.next": Tip("Next measurement of this kind"),
+    "series.other": Tip(
+        "Draw a second measurement (pink) in the tiles",
+        "Highest level, spectrum and photodiode. For the chosen sweep the sweep with the "
+        "nearest value of the same parameter is taken, else the same sweep number.",
+    ),
+    "series.axis": Tip(
+        "x axis: the setting that was varied, or the sweep number",
+        "Every setting that changes between the sweeps is offered. Frequencies that are "
+        "multiples of each other are drawn with the same distance per doubling.",
+    ),
+    "series.type": Tip(
+        "Kind of this parameter scan, detected from the varied setting; can be changed",
+        "It decides which tiles come to the front and which options are set: threshold (power in "
+        "nW with a fit), pulse length (all pulses, line width), harmonics, OSA resolution. A "
+        "changed kind is stored beside the measurement. Also by right click in the overview.",
+    ),
+    "series.fit": Tip(
+        "Threshold: straight line through the points above it (proposal)",
+        "The points are chosen automatically; move the edges of the red area to choose others. "
+        "The threshold is where the line meets the background (light below the threshold).",
+    ),
+    "series.fit_auto": Tip("Choose the points of the threshold fit automatically again"),
+    "series.all_pulses": Tip("Photodiode pulses of all sweeps, dark to light over the setting"),
+    "series.linear": Tip("Highest level in nW instead of dBm"),
+    "series.total": Tip("Total power in the measured span instead of the highest level"),
+    "series.delta": Tip(
+        "Peak wavelength as Δλ to the strongest sweep of the band",
+        "Grey lines: ± one point spacing; orange lines: ± half the resolution bandwidth. "
+        "Smaller changes cannot be told from the resolution of the OSA.",
+    ),
+    "player.play": Tip("Run through the sweeps one after the other; again: pause"),
+    "player.slider": Tip("Sweep shown, in the order of the x axis (arrow keys: one step)"),
+    "player.speed": Tip("Sweeps per second while playing"),
+    "player.loop": Tip("Start again after the last sweep"),
+    # ================================================================== compare sweeps
+    "sweeps.kind": Tip("Curve of every sweep: spectrum, photodiode or driver pulse"),
+    "sweeps.overlay": Tip(
+        "Draw all ticked sweeps; off: only the current one",
+        "The current sweep (line chosen in the list, slider or play button) is always drawn on "
+        "top, also if it is not ticked.",
+    ),
+    "sweeps.linear": Tip("Spectra in nW instead of dBm"),
+    "sweeps.add": Tip(
+        "Add the sweeps selected in the Data panel",
+        "Also with a right click: on sweeps in the *Data* panel or in a tile of *FreqScan* and "
+        "*ParamScan*.",
+    ),
+    "sweeps.all": Tip("Tick every sweep of the list"),
+    "sweeps.none": Tip("Untick every sweep; the list stays"),
+    "sweeps.remove": Tip("Take the chosen lines from the list (Del key); no file is changed"),
+    "sweeps.clear": Tip("Empty the list; no file is changed"),
+    "sweeps.builder": Tip(
+        "Draw the ticked sweeps in the plot builder (own axis names, range and legend)",
+        "The rows that are in the plot builder now are replaced.",
+    ),
+    "sweeps.list": Tip("Ticked sweeps are drawn; the chosen line is the current sweep"),
+    # ================================================================== plot builder
+    "plot.help": Tip("Explain this plot: what is drawn, how it is calculated or fitted"),
+    "plot.kind": Tip("What the curves show"),
+    "plot.x": Tip("Value on the x axis"),
+    "plot.y": Tip("Value on the y axis"),
+    "plot.add": Tip("Add the sweeps selected in the Data panel, one row per measurement"),
+    "plot.add_file": Tip("Add an opened measurement with all its sweeps"),
+    "plot.up": Tip("Move the row up (the first curve is the reference for the differences)"),
+    "plot.down": Tip("Move the row down"),
+    "plot.remove": Tip("Remove the selected rows"),
+    "plot.clear": Tip("Remove all rows"),
+    "plot.list": Tip(
+        "Measurements in the plot; untick one to hide it",
+        "- **Sweeps**: `all`, or numbers and ranges such as `2-5, 8`.\n"
+        "- **Draw**: each sweep, the mean (in mW) or the maximum of all sweeps.\n"
+        "- **Legend text**: empty = name of the measurement and the varied value.\n"
+        "- **Colour**: double-click to choose; cancel = automatic.",
+    ),
+    "plot.draw": Tip("Draw each sweep, their mean or their maximum"),
+    "plot.title": Tip("Title above the plot (empty: none)"),
+    "plot.x_label": Tip("Name of the x axis (empty: automatic)"),
+    "plot.y_label": Tip("Name of the y axis (empty: automatic)"),
+    "plot.x_range": Tip(
+        "Range of the x axis; the values below the plot are read inside it",
+        "Empty = everything. The maximum and the width in the table use only this range, so "
+        "one line of several can be compared.",
+    ),
+    "plot.y_range": Tip("Range of the y axis (empty: automatic)"),
+    "plot.y_scale": Tip("Spectra in dBm or in nW"),
+    "plot.normalize": Tip("Every curve relative to its own maximum"),
+    "plot.offset": Tip("Shift every curve by this much against the one before (y axis)"),
+    "plot.legend": Tip("Place of the legend, or off"),
+    "plot.markers": Tip("Draw the measured points"),
+    "plot.save": Tip("Store the settings of this plot (not the data) in a file"),
+    "plot.load": Tip(
+        "Open a stored plot",
+        "The measurements are looked up among the opened files, first by path, then by name.",
+    ),
+    # ================================================================== scan values
+    "values.kind": Tip("Kind of measurements in the table"),
+    "values.selected": Tip("Only the measurements selected in the Data panel, else all opened"),
+    "values.reference": Tip(
+        "The Δ columns are the differences to this measurement (same grating)",
+        "Two gratings are the same if their bands are less than 0.6 nm apart.",
+    ),
+    "values.column": Tip("Value drawn over the measurements below the table"),
+    # ================================================================== length tiles
+    "fs.axis": Tip("x axis of the strongest peak: generator frequency or fundamental frequency"),
+    "tools.instruments": Tip("Connect or operate the instruments; click again to close the panel"),
+    "analysis.parameters": Tip("Peak, line width, baseline, resolution and fiber data"),
     "fs.n": Tip(
         "Harmonic n: f_GF = f / n",
         "The generator frequency f is divided by n to get the fundamental frequency of the "
@@ -728,9 +899,8 @@ Changes are stored and used again for gratings within 2 nm, also in the reports.
         "Only the display; the calculation uses all valid points.",
     ),
     "fs.nominal": Tip(
-        "Nominal grating wavelengths in nm, separated by ';'",
-        "Each grating gets the strongest point within ± window/2 of its nominal wavelength. "
-        "Crosstalk XT = P_h − P_g in the resonant sweep of grating g.",
+        "Nominal grating wavelengths in nm, separated by ';' (empty = bands of this view)",
+        "Each grating gets the strongest point within ± window/2 of its nominal wavelength.",
     ),
     "fs.window": Tip("Width of the wavelength window around each nominal wavelength"),
     "fs.detect": Tip("Detect the gratings from the nominal wavelengths and the window"),
@@ -800,16 +970,6 @@ R² and the number of points are shown and exported.
     "data.open": Tip("Open measurement files (.npz, old .npy and .json files too)"),
     "data.folder": Tip("Open every measurement in a folder and its subfolders"),
     "data.remove": Tip("Close the selected files (nothing is deleted on disk)"),
-    "data.export_raw": Tip(
-        "The measured curves themselves: wavelength, dBm, mW and scope traces.",
-        "One block of columns per sweep, numbers without loss. Metadata above the data, in "
-        "a separate `…_metadata.csv` or none; scope traces in `…_scope.csv`.",
-    ),
-    "data.export_results": Tip(
-        "Calculated values per sweep: peak, level, SNR, main settings.",
-        "For the full results with all analysis parameters use *Export results* in the "
-        "analysis tab.",
-    ),
     "rawdlg.decimal": Tip("Decimal separator; the field separator is always a semicolon"),
     "rawdlg.metadata": Tip("Where the metadata of the sweeps are written"),
     "rawdlg.scope": Tip("Write the scope traces into ..._scope.csv"),

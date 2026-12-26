@@ -41,6 +41,7 @@ from frsuite.apps.measure.settings_panel import LABELS, SettingField, burst_head
 from frsuite.core.model import Quantity, Status
 from frsuite.gui_common.beta import beta_badge
 from frsuite.gui_common.instrument_manager import InstrumentManager
+from frsuite.gui_common.plot_help import add_plot_help
 from frsuite.gui_common.plots import decimate, make_plot, pen
 from frsuite.gui_common.tooltips import set_tip
 from frsuite.gui_common.worker import run_async
@@ -465,6 +466,7 @@ class InstrumentControl(QWidget):
         osa.add_action("Repeat", "start_repeat_sweep", "control.osa_repeat")
         osa.add_action("Stop", "stop_sweep", "control.osa_stop")
         self.osa_plot = make_plot("Wavelength [nm]", "Level [dBm]")
+        add_plot_help(self.osa_plot, "Instrument window and overview")
         self.osa_plot.setMinimumHeight(160)
         self.osa_curve = self.osa_plot.plot([], [], pen=pen(0, 1.2))
         osa.extra.addWidget(self.osa_plot, 1)
@@ -475,6 +477,7 @@ class InstrumentControl(QWidget):
         scope.add_action("Force trigger", "force_trigger", "control.scope_force")
         scope.buttons.addWidget(beta_badge("scope_control"))
         self.scope_plot = make_plot("Time [ns]", "Voltage [V]")
+        add_plot_help(self.scope_plot, "Instrument window and overview")
         self.scope_plot.setMinimumHeight(160)
         self.scope_curves = {
             ch: self.scope_plot.plot([], [], pen=pen(i, 1.2)) for i, ch in enumerate(SCOPE_CHANNELS)

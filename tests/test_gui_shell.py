@@ -85,10 +85,51 @@ def test_main_window_has_all_panels(window: MainWindow) -> None:
     assert [window.tabs.tabText(i) for i in range(window.tabs.count())] == [
         "Overview",
         "Measurement",
-        "Instrument control",
         "Analysis",
     ]
     assert window.tabs.widget(0) is window.overview
+
+
+def _shown(window: MainWindow) -> set[str]:
+    return {k for k, d in window.docks.docks.items() if not d.isHidden()}
+
+
+def test_every_tab_has_its_own_panels(qtbot, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    path = tmp_path / "panels" / "settings.json"
+    w = MainWindow(Settings(path), show_startup_hints=False)
+    qtbot.addWidget(w)
+    assert _shown(w) == set()  # overview: nothing around it
+    w.tabs.setCurrentWidget(w.measure)
+    assert _shown(w) == {"measure_settings", "measure_modes"}
+    w.docks.docks["measure_modes"].hide()
+    w.docks.show("log")
+    w.tabs.setCurrentWidget(w.analysis)
+    assert _shown(w) == {"data", "files"}
+    w.tabs.setCurrentWidget(w.measure)
+    assert _shown(w) == {"measure_settings", "log"}
+    w.close()
+    again = MainWindow(Settings(path), show_startup_hints=False)
+    qtbot.addWidget(again)
+    again.tabs.setCurrentWidget(again.measure)
+    assert _shown(again) == {"measure_settings", "log"}
+    again.reset_layout()
+    assert _shown(again) == {"measure_settings", "measure_modes"}
+
+
+def test_instruments_button_opens_and_closes_the_panel(window: MainWindow, qtbot) -> None:  # type: ignore[no-untyped-def]
+    window.show()
+    qtbot.waitExposed(window)
+    dock = window.docks.docks["instruments"]
+    assert dock.isHidden()
+    assert window.instruments_button.text().endswith("0/3")
+    window.instruments_button.click()
+    qtbot.wait(20)
+    assert not dock.isHidden()
+    assert window.instrument_tabs.currentWidget() is window.instrument_panel
+    window.instruments_button.click()
+    assert dock.isHidden()
+    window.show_panel("control")
+    assert window.instrument_tabs.currentWidget() is window.measure.instrument_control
 
 
 def test_layouts_save_load_delete(window: MainWindow) -> None:

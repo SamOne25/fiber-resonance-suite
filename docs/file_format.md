@@ -62,6 +62,24 @@ Changed notes are never written into the measurement file. The analysis stores t
 Sweep numbers in `sweep_notes` are zero-based indices. Keep this file together with the
 measurement when copying data.
 
+### Saved analysis (`<name>.analysis.json`)
+
+Marked ranges and, after *Save analysis*, the settings of the *FreqScan* view. The measurement file is not
+changed; deleting this file only removes the marks and settings.
+
+```json
+{
+  "schema": "frsuite-analysis", "schema_version": 1, "edited": "2026-12-26T14:00:00",
+  "ranges": [{"from": 2000.1, "to": 2000.3, "unit": "Hz", "kind": "ghost", "text": "side peak"}],
+  "view": {"setup": {}, "x_axis": 0}, "parameters": {}
+}
+```
+
+`kind` is `good`, `ghost`, `anomaly` or `other`; `unit` is `Hz` or, for files without frequencies, `sweep`
+(numbers from 1). `view` and `parameters` (analysis parameters) are optional. For parameter scans the optional
+`param_scan` holds a changed kind (`type`: `threshold`, `pulse`, `harmonic`, `rbw`, `other`) and chosen limits
+of the threshold fit (`fit_range`, `fit_setting`).
+
 ### Crash safety
 
 Files are written to a temporary file, flushed to disk and renamed (atomic). During a

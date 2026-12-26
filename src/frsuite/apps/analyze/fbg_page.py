@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 from frsuite.analysis.fbg_finder import Grating
 from frsuite.apps.analyze.base import AnalysisContext, AnalysisPage, ResultTable, fmt
 from frsuite.apps.analyze.compute import SweepRef, find_fbgs, grating_rows
+from frsuite.gui_common.plot_help import add_plot_help
 from frsuite.gui_common.plots import decimate, make_plot, pen
 from frsuite.gui_common.tooltips import set_tip
 
@@ -75,6 +76,7 @@ class FbgPage(AnalysisPage):
         bar.addWidget(self.summary, 1)
         bar.addWidget(self.names)
         self.plot = make_plot("Wavelength [nm]", "Level [dBm]")
+        add_plot_help(self.plot, "FBG finder")
         self.results = ResultTable(ctx)
         split = QSplitter(Qt.Orientation.Vertical)
         split.addWidget(self.plot)

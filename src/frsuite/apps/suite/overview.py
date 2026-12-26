@@ -43,6 +43,7 @@ from frsuite.apps.measure.measure_tab import MeasurementTab
 from frsuite.apps.measure.spectrum_view import format_power
 from frsuite.apps.measure.tiles import Tile, _fmt
 from frsuite.core.model import Quantity, Status
+from frsuite.gui_common.plot_help import add_plot_help
 from frsuite.gui_common.plots import decimate, make_plot, pen
 from frsuite.gui_common.tooltips import set_tip
 from frsuite.instruments.procedures import SCOPE_CHANNELS
@@ -161,6 +162,7 @@ class OverviewTab(QWidget):
         # OSA tile
         self.osa_tile = DashTile("OSA - spectrum", show_measure)
         self.osa_plot = make_plot("Wavelength [nm]", "Level [dBm]")
+        add_plot_help(self.osa_plot, "Instrument window and overview")
         self.osa_curve = self.osa_plot.plot([], [], pen=pen(0, 1.2))
         self.osa_values = QLabel("-")
         self.osa_values.setWordWrap(True)
@@ -171,6 +173,7 @@ class OverviewTab(QWidget):
         # scope tile
         self.scope_tile = DashTile("Oscilloscope", lambda: show_panel("scope"))
         self.scope_plot = make_plot("Time [ns]", "Voltage [V]")
+        add_plot_help(self.scope_plot, "Instrument window and overview")
         self.scope_plot.addLegend(offset=(5, 5))
         self.scope_curves = {
             ch: self.scope_plot.plot([], [], pen=pen(i, 1.2), name=ch)
@@ -182,7 +185,7 @@ class OverviewTab(QWidget):
         self.scope_tile.body.addWidget(self.scope_live)
 
         # generator tile
-        self.gen_tile = DashTile("Function generator", lambda: show_panel("measure_settings"))
+        self.gen_tile = DashTile("Function generator", lambda: show_panel("control"))
         self.gen_freq = QLabel("-")
         self.gen_freq.setStyleSheet("font-size: 20pt; font-weight: bold;")
         self.gen_freq.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)

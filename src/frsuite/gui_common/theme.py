@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QAbstractButton, QApplication
 
-__all__ = ["apply_theme"]
+__all__ = ["apply_theme", "show_pressed"]
 
 _DARK = {
     QPalette.ColorRole.Window: "#2b2b2b",
@@ -44,3 +44,19 @@ def apply_theme(app: QApplication, theme: str) -> None:
         app.setPalette(app.style().standardPalette())
     else:
         app.setPalette(_DEFAULT_PALETTE)
+
+
+def show_pressed(button: QAbstractButton) -> None:
+    """Colour a button while it is checked (in the dark theme this can hardly be seen)."""
+
+    def update(on: bool) -> None:
+        pal = QPalette()
+        if on:
+            pal.setColor(QPalette.ColorRole.Button, pal.color(QPalette.ColorRole.Highlight))
+            pal.setColor(
+                QPalette.ColorRole.ButtonText, pal.color(QPalette.ColorRole.HighlightedText)
+            )
+        button.setPalette(pal)
+
+    button.toggled.connect(update)
+    update(button.isChecked())

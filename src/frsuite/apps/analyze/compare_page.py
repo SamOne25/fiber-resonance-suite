@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from frsuite.apps.analyze.base import AnalysisContext, AnalysisPage, ResultTable, fmt
 from frsuite.apps.analyze.compute import QUANTITIES, column_name, evaluate
+from frsuite.gui_common.plot_help import add_plot_help
 from frsuite.gui_common.plots import SERIES_COLORS, make_plot, pen
 from frsuite.gui_common.tooltips import set_tip
 from frsuite.io import MeasurementFile
@@ -82,6 +83,7 @@ class ComparePage(AnalysisPage):
         bar.addStretch(1)
         bar.addWidget(self.only_diff)
         self.plot = make_plot("Wavelength [nm]", "Power [dBm]")
+        add_plot_help(self.plot, "Compare files")
         self.plot.addLegend(offset=(-10, 10))
         self.results = ResultTable(ctx)
         split = QSplitter(Qt.Orientation.Vertical)

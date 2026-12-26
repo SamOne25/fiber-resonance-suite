@@ -220,7 +220,10 @@ class MeasurementTab(QWidget):
 
     def _fiber_length(self) -> float | None:
         q = self.instrument_settings.setup().get("fiber_length")
-        value = q.to("m") if q is not None and q.ok else None
+        try:
+            value = q.to("m") if q is not None and q.ok else None
+        except ValueError:  # the unit was typed in and is unknown
+            value = None
         return float(value) if isinstance(value, int | float) else None
 
     def _supply_changed(self) -> None:

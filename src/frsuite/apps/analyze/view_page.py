@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from frsuite.apps.analyze.base import AnalysisContext, AnalysisPage, ResultTable
 from frsuite.apps.analyze.compute import evaluate, setting, sweep_label
 from frsuite.core.model import ChannelRole
+from frsuite.gui_common.plot_help import add_plot_help
 from frsuite.gui_common.plots import SERIES_COLORS, make_plot, pen
 from frsuite.gui_common.tooltips import set_tip
 
@@ -67,8 +68,10 @@ class ViewPage(AnalysisPage):
         bar.addWidget(next_btn)
 
         self.spec_plot = make_plot("Wavelength [nm]", "Power [dBm]")
+        add_plot_help(self.spec_plot, "Spectra (View)")
         self.spec_plot.addLegend(offset=(-10, 10))
         self.scope_plot = make_plot("Time [ns]", "Voltage [V]")
+        add_plot_help(self.scope_plot, "Scope traces (View)")
         self.scope_plot.setVisible(False)
         self.info = QLabel()
         self.info.setWordWrap(True)
@@ -131,6 +134,7 @@ class ViewPage(AnalysisPage):
         warn: list[bool] = []
         messages: list[str] = []
         scope_found = False
+        width = 1.2 if len(sel) <= 12 else 1.0  # lines wider than 1 are drawn much more slowly
         for k, (mf, i) in enumerate(sel):
             ev = evaluate(mf, i, params)
             if k < MAX_CURVES:
@@ -139,7 +143,7 @@ class ViewPage(AnalysisPage):
                 if s is not None and s.size:
                     y = s[:, 2] / factor if linear else s[:, 1]
                     name = sweep_label(mf, i) if len(sel) <= 12 else None
-                    sp_item.plot(s[:, 0], y, pen=pen(color, 1.2), name=name)
+                    sp_item.plot(s[:, 0], y, pen=pen(color, width), name=name)
                     if self.peaks.isChecked() and ev.spectrum is not None:
                         pk = ev.spectrum.peak
                         py = 10 ** (pk.power_dbm / 10) / factor if linear else pk.power_dbm
@@ -154,7 +158,7 @@ class ViewPage(AnalysisPage):
                             )
                         )
                 if show_scope:
-                    scope_found |= self._draw_scope(mf, i, color)
+                    scope_found |= self._draw_scope(mf, i, color, width)
             peak = ev.spectrum.peak if ev.spectrum is not None else None
             row: dict[str, Any] = {
                 "file": mf.name,
@@ -199,7 +203,7 @@ class ViewPage(AnalysisPage):
             text += f" | … ({len(messages)} in total)"
         self.info.setText(("⚠ " + text) if text else "")
 
-    def _draw_scope(self, mf: Any, i: int, color: str) -> bool:
+    def _draw_scope(self, mf: Any, i: int, color: str, width: float) -> bool:
         sc = mf.sweep_scope(i)
         if sc is None or sc.size == 0:
             return False
@@ -225,7 +229,7 @@ class ViewPage(AnalysisPage):
                 role is ChannelRole.ELECTRICAL_PULSE or (role is None and col == 2)
             ):
                 y = y / r_ohm * 1e3  # mA
-            p = pg.mkPen(color=color, width=1.2)
+            p = pg.mkPen(color=color, width=width)
             p.setStyle(style)
             item.plot(t, y, pen=p)
             found = True

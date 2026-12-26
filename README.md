@@ -40,7 +40,11 @@ merged, reworked and extended with the help of an AI assistant (Claude).
   selectable levels with baseline and RBW handling, power and pulse energy, peak power with
   selectable or measured pulse shape.
 - Frequency scan evaluation: harmonics, fiber length, dispersion correction, length mapping,
-  heatmap, crosstalk.
+  heatmap; mark ranges with own categories, measure distances (Hz, ns, m), save the analysis beside
+  the measurement.
+- Frequency and parameter scans as tiles in four places, with tabs and own windows (also on a second
+  screen); play through the sweeps, compare sweeps and files, plot builder for own diagrams.
+- Every plot has a **?** that explains what it shows and how it is calculated.
 - Trends and threshold fits, multi-frequency hop comparison, publication-ready export
   (PNG/SVG/PDF, CSV, Excel) including all parameters used.
 - Every result shows how it was calculated.

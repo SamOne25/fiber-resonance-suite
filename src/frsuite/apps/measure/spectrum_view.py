@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from frsuite.apps.measure.live_eval import LiveValues
 from frsuite.core.model import FloatArray
+from frsuite.gui_common.plot_help import add_plot_help
 from frsuite.gui_common.plots import decimate, make_plot, pen
 from frsuite.gui_common.tooltips import set_tip
 
@@ -58,6 +59,7 @@ class SpectrumView(QWidget):
         """Create the view."""
         super().__init__(parent)
         self.plot = make_plot("Wavelength [nm]", "Power [dBm]")
+        add_plot_help(self.plot, "Live spectrum")
         item = self.plot.getPlotItem()
         self.curve = item.plot([], [], pen=pen(0))
         self.ref_curve = item.plot([], [], pen=pen("#7f7f7f", 1.2, dashed=True))
@@ -261,7 +263,7 @@ class SpectrumView(QWidget):
         if show and res is not None:
             self._set(self.baseline_curve, sp[:, 0], self._y(res.baseline_mw, factor))
             if res.width_left_nm is not None and res.width_right_nm is not None:
-                lvl = float(res.width_level_mw or np.nan)
+                lvl = float(res.width_level_mw or np.nan) + res.ase_at_peak_mw
                 y = self._y(np.array([lvl, lvl]), factor)
                 self.width_line.setData([res.width_left_nm, res.width_right_nm], y)
             else:

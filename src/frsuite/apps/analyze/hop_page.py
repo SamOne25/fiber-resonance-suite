@@ -37,6 +37,7 @@ from frsuite.apps.analyze.compute import (
     hop_groups,
     is_hop,
 )
+from frsuite.gui_common.plot_help import add_plot_help
 from frsuite.gui_common.plots import SERIES_COLORS, make_plot, pen
 from frsuite.gui_common.tooltips import set_tip
 from frsuite.io import MeasurementFile
@@ -132,8 +133,10 @@ class HopPage(AnalysisPage):
         bar2.addWidget(self.linear)
 
         self.spec_plot = make_plot("Wavelength [nm]", "Power [dBm]")
+        add_plot_help(self.spec_plot, "Spectra of one round (Hop)")
         self.spec_plot.addLegend(offset=(-10, 10))
         self.trend_plot = make_plot("Round", "")
+        add_plot_help(self.trend_plot, "Value over the rounds (Hop)")
         self.trend_plot.addLegend(offset=(10, 10))
         self.diff = QLabel()
         self.diff.setWordWrap(True)

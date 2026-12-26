@@ -7,6 +7,26 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- The button *Data* looked pressed after the start although the panel had been closed; one click now opens
+  the panel and the file browser again. Pressed buttons can be seen in the dark theme.
+- *Frequency table ...* in *FreqScan* failed instead of asking for a file.
+- A tiny frequency step froze the program while the number of sweeps was counted.
+- An unknown unit of the fiber length made *Whole period* and the frequency scan fail.
+- Tiles: rows of tabs of an earlier arrangement could stay over the plots after *Reset layout*.
+- Dark theme: the plots kept the colours of the light theme.
+- The figure export failed for plots with one fill colour per point.
+- The line that shows the width in the live spectrum lay too low by the ASE baseline.
+- The tile views were slow: every mouse move measured the info line anew and laid out the whole
+  view again (*FreqScan* took about a second per move). Curves are now moved instead of rebuilt.
+- Grating bands were not found in scans whose sweeps have different spans.
+- Heat maps of the spectra (FreqScan view, Frequency scan) skipped wavelengths in a small window,
+  so narrow peaks could disappear; every pixel now shows the highest level of its points.
+- Frequency scan: the spectrum below the plots stayed empty until a point was clicked; it now
+  shows the sweep nearest to the mouse, first the strongest one. The points are connected.
+- FreqScan view: the peak level curves were torn apart where a band had no measured level; a thin
+  pale line now bridges these sweeps.
+- FreqScan view: the heat map changed while the mouse moved over the plots. The info line below
+  changed its number of lines and resized the plots; its height is now constant.
 - The wavelength axis was wrong for an OSA that answers in another unit than nm; the unit of the
   profile is now used.
 - The window hardly reacted when sweeps arrived faster than they could be drawn.
@@ -21,7 +41,33 @@ and the project uses [Semantic Versioning](https://semver.org/).
   connections, values that cannot be read and all but the first rejected field of *Apply now*
   are now reported in the notification bar, commands with the button *Test in console*.
 
+- Crosstalk: an upper limit was up to 40 dB too low if the OSA returned no level there; it is now the
+  measured background.
+
 ### Changed
+- *FreqScan*: ranges and markers are set in the new tile **Mark area** (plot behind them can be chosen, lists of ranges
+  and markers); the other plots only show them. The tile *Ranges* is part of it.
+- Tiles have a frame and a coloured title and lie in four fixed places. Dragging the title moves everything
+  in a place with its tabs, dragging a tab only this tile; drop areas appear while dragging, and anywhere
+  else it becomes an own window. *Back to its place* puts it back.
+- The crosstalk table is switched off for now.
+- *FreqScan*: options stand above the plot they concern. *Length and crosstalk* is no longer a box to tick: length
+  map and crosstalk are tabs with a short explanation. The two spectrum heatmaps are one with a choice of the x axis
+  (time offset or fiber length); the generator frequency can be the x axis of all scan plots.
+- The view *Temperature / strain* is switched off for now, also in the reports; stored calibrations are
+  kept.
+- *FreqScan* and *ParamScan* show four plots at once, the others are tabs behind them. *Peak level* lies
+  exactly below *Strongest peak over frequency*, the overview of all measurements is smaller.
+- The lines of the grating bands in the spectra are faint; the markers of the setup are only drawn if
+  *Markers* is ticked.
+- *Data* panel: only names and number of sweeps, export and close by right click; the button *Data*
+  in the analysis hides it.
+- **Analysis rearranged**: tabs *FreqScan*, *ParamScan*, *Compare* and *Tools*.
+  *Frequency scan* and *FreqScan view* are one view now: *FreqScan*, with fiber length, gratings
+  and crosstalk under *Length and crosstalk*.
+- **Less around the tabs**: every tab has its own panels, so the measurement settings are only
+  visible in *Measurement*. *Instrument control* is no longer a tab; the button *Instruments* in the
+  corner opens one window to connect and operate them. The first start uses the new arrangement.
 - New name **Fiber Resonance Suite** (previously FBG Suite), command and package `frsuite`.
   Measurement files, notes, sequences and device profiles of the old name are still read;
   its settings are copied at the first start.
@@ -33,6 +79,31 @@ and the project uses [Semantic Versioning](https://semver.org/).
   for all sweeps, frequency from the `peaks` array; damaged files give a clear message.
 
 ### Added
+- *Mark area*: **own categories** with name and colour, chosen with buttons or the keys 1 to 9; **Distance** between two
+  lines or two marked ranges in Hz, ns and m.
+- *ParamScan*: the **kind of scan** (threshold, pulse length, harmonics, OSA resolution) is detected and shows the
+  suitable plots first; it can be changed above the overview. Threshold measurements get a proposal for the
+  threshold with movable limits. New: *Line width* with the RBW, photodiode pulses of all sweeps.
+- *FreqScan*: **mark ranges** of a scan (good, ghost peak, anomaly, other) with a list and notes; *Save analysis* stores
+  the settings of the view with the measurement (`<name>.analysis.json`, raw data untouched).
+- *FreqScan*: markers can be set with the mouse and can depend on each other
+  (`half reflector = 1/2 * reflector`).
+- *FreqScan*: peak wavelength as **CWL** (middle of the line at −3 dB), zoom to one grating, measured
+  wavelengths and RBW as an overlay with the number of jumps within the resolution; mean pulse
+  of all sweeps in *Sweep photodiode*.
+- **Compare sweeps**: a list of sweeps with ticks, drawn over each other or one after the other; filled
+  with a right click on sweeps in the *Data* panel or on a plot (*Compare all sweeps*).
+- **Play** runs through the sweeps of a frequency or parameter scan.
+- **Plots explained**: the **?** in every plot opens its explanation (what is drawn, how it is
+  calculated or fitted, limits), see `docs/plots.md`.
+- **ParamScan** (analysis), also for single spectra: one measurement as tiles over the setting that was
+  varied, with an overview of all opened measurements and a second one to compare.
+- **Plot builder**: sweeps of any measurements in one plot with ranges, title, axis names, legend,
+  offset and normalisation; reads position, height and width of the curves; plots can be stored.
+- **Scan values**: frequencies, fiber lengths, wavelengths and levels of all scans in one table with
+  the differences to a reference.
+- FreqScan view: every plot is a panel that can be moved, stacked as a tab or undocked into its own
+  window; the arrangement is kept.
 - **Generator limits** (all optional, empty by default): maximum frequency, duty cycle and mean
   current are checked before every command; the peak current computed from supply voltage and
   resistance gives a warning.
@@ -69,8 +140,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
   (`apps.analyze.batch`, `apps.analyze.report`).
 - **FBG finder** (analysis view): finds all gratings in reflection or transmission with wavelength,
   level, width and, for frequency scans, their position (`analysis.fbg_finder`).
-- **Temperature / strain** (analysis view): peak shift of every grating converted with a stored
-  calibration, calibration fit from known values (`analysis.sensing`).
 - RBW and sampling points for Δλ/RBW: each *Auto* (from the file) or *Manual*.
 - FreqScan view: freely defined markers (points of interest, `name = ±value ns|m`) replace the
   fixed guide lines; empty by default.

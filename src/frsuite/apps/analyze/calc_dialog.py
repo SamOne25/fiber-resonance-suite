@@ -8,6 +8,7 @@ matching chapter of the calculation reference in the help panel.
 
 from __future__ import annotations
 
+import html
 from collections.abc import Callable
 
 from PySide6.QtCore import QUrl
@@ -27,6 +28,8 @@ from PySide6.QtWidgets import (
 from frsuite.apps.analyze.base import AnalysisPage
 from frsuite.apps.analyze.compute import evaluate, sweep_label
 from frsuite.apps.analyze.explain import Explanation, explain_sweep, to_html, to_text
+from frsuite.gui_common.help_panel import slug
+from frsuite.gui_common.plot_help import PLOTS_DOC
 
 __all__ = ["MAX_SWEEPS", "CalculationDialog", "open_help_link"]
 
@@ -95,10 +98,22 @@ class CalculationDialog(QDialog):
     def show_explanation(self) -> None:
         """Render the explanation."""
         sections = self.sections()
-        if not sections:
-            self.browser.setHtml("<p>Select sweeps in the <i>Data</i> panel first.</p>")
-            return
-        self.browser.setHtml(to_html(sections, links=self.show_help is not None))
+        text = (
+            to_html(sections, links=self.show_help is not None)
+            if sections
+            else "<p>Select sweeps in the <i>Data</i> panel first.</p>"
+        )
+        self.browser.setHtml(self._plot_links() + text)
+
+    def _plot_links(self) -> str:
+        """Links to the explanation of every plot of the view."""
+        topics = self.page.help_topics()
+        if self.show_help is None or not topics:
+            return ""
+        links = " · ".join(
+            f"<a href='help:{PLOTS_DOC}#{slug(t)}'>{html.escape(t)}</a>" for t in topics
+        )
+        return f"<h3>Plots of this view</h3><p>{links}</p>"
 
     def copy(self) -> str:
         """Copy the explanation as text; returns it."""

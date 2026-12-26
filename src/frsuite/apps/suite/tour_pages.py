@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QWidget
 from frsuite.gui_common.tour import Step
 
 if TYPE_CHECKING:
+    from frsuite.apps.analyze.base import AnalysisPage
     from frsuite.apps.suite.main_window import MainWindow
 
 __all__ = ["tour_pages"]
@@ -29,7 +30,16 @@ def tour_pages(window: MainWindow) -> list[Step]:
         def show() -> None:
             tabs.setCurrentWidget(tab)
             for key in panels:
-                w.docks.show(key)
+                if key in ("instruments", "control"):  # its own window would lie on the tour
+                    docks["instruments"].setFloating(False)
+                w.show_panel(key)
+
+        return show
+
+    def view(page: AnalysisPage) -> Callable[[], None]:
+        def show() -> None:
+            tabs.setCurrentWidget(w.analysis)
+            w.analysis.show_page(page)
 
         return show
 
@@ -37,8 +47,8 @@ def tour_pages(window: MainWindow) -> list[Step]:
         Step(
             "Welcome",
             "This short tour shows what is where. Nothing is sent to an instrument.\n\n"
-            "The tabs in the middle change the view. The panels around them can be moved, "
-            "undocked and closed; View → Panels brings them back.",
+            "The tabs in the middle change the view, and every tab keeps its own panels around it. "
+            "Panels can be moved, undocked and closed; View → Panels brings them back.",
             at(w.overview if measure else w.analysis),
             lambda: [tabs.tabBar()],
         )
@@ -47,11 +57,12 @@ def tour_pages(window: MainWindow) -> list[Step]:
         pages += [
             Step(
                 "Connect the instruments",
-                "Choose the profile and the address of every instrument, then press Connect. "
+                "The button Instruments at the top right opens this window. Choose the profile and "
+                "the address of every instrument, press Connect and close the window again. "
                 "With Demo ticked an instrument is simulated, so you can try everything without "
                 "hardware. New instrument (AI) helps with an instrument that is not in the list.",
                 at(w.overview, "instruments"),
-                lambda: [docks["instruments"]],
+                lambda: [docks["instruments"], w.instruments_button],
             ),
             Step(
                 "Overview",
@@ -87,12 +98,13 @@ def tour_pages(window: MainWindow) -> list[Step]:
                 lambda: [w.measure.spectrum, w.measure.tiles],
             ),
             Step(
-                "Instrument control",
-                "Operate the generator, the OSA and the oscilloscope like on their front panels. "
+                "Operate the instruments",
+                "The second page of the same window: generator, OSA and oscilloscope like on their "
+                "front panels. "
                 "Limits sets a maximum frequency or current for the generator. Functions marked "
                 "BETA have only been tested with simulated instruments.",
-                at(w.measure.instrument_control),
-                lambda: [w.measure.instrument_control],
+                at(w.measure, "control"),
+                lambda: [docks["instruments"]],
             ),
         ]
     if analyze:
@@ -105,12 +117,31 @@ def tour_pages(window: MainWindow) -> list[Step]:
                 lambda: [docks["data"]],
             ),
             Step(
-                "Analysis",
-                "Every view evaluates the selected files in its own way: peak and line width, "
-                "frequency scan, FBG finder, temperature and strain, trends and more. How was "
-                "this calculated? explains every number.",
-                at(w.analysis),
-                lambda: [w.analysis],
+                "One measurement as tiles",
+                "FreqScan and ParamScan (also for single spectra) show one measurement sweep by "
+                "sweep; choose the measurement at the top. Play runs through its sweeps. "
+                "More plots are behind the tabs. "
+                "Drag a title or a tab to move tiles to another place or into an own window; "
+                "the menu Tiles switches them on and off. The ? in a "
+                "plot explains how it is calculated.",
+                view(w.analysis.dtscan),
+                lambda: [w.analysis.dtscan],
+            ),
+            Step(
+                "Compare measurements",
+                "Right click on sweeps in the list or on a plot to add them to Compare sweeps. "
+                "The plot builder puts curves of several measurements into one plot with your own "
+                "range, axis names, title and legend. Scan values lists frequencies, wavelengths "
+                "and levels of all scans with the difference to a reference.",
+                view(w.analysis.plot_page),
+                lambda: [w.analysis.plot_page],
+            ),
+            Step(
+                "Tools",
+                "Peak and line width, FBG finder and the hop comparison. "
+                "How was this calculated? explains every number.",
+                view(w.analysis.groups[-1][1][0]),
+                lambda: [w.analysis.tabs],
             ),
             Step(
                 "Analysis parameters",

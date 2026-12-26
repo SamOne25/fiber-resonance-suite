@@ -12,6 +12,8 @@ Trend fits (x = e.g. supply voltage, y = e.g. line power)
       J = (∂x/∂a, ∂x/∂b) = (b/a², −1/a), σ² = J·Cov·Jᵀ.
     * ``origin``: y = a·x, a = Σxy / Σx², σ_a = √(Σ(y − a·x)² / (n − 1) / Σx²).
     * ``power``:  y = c·x^b, straight line in log10-log10.
+    * threshold: ``linear`` through the points above the kink of a scan, see
+      :func:`fit_threshold`.
     R² = 1 − SS_res / SS_tot (for ``power`` in log space).
 """
 
@@ -23,7 +25,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import numpy.typing as npt
 
-__all__ = ["HopGrouping", "TrendFit", "fit_trend", "group_hop_sweeps"]
+__all__ = ["HopGrouping", "TrendFit", "fit_threshold", "fit_trend", "group_hop_sweeps"]
 
 
 @dataclass
@@ -180,3 +182,62 @@ def fit_trend(
             th_err = float(np.sqrt(max(float(jac @ cov @ jac), 0.0)))
     slope_err = float(np.sqrt(cov[0, 0])) if cov is not None else None
     return TrendFit("linear", a, b, _r2(a * xs + b, ys), int(xs.size), th, th_err, slope_err)
+
+
+def _kink(xs: npt.NDArray[np.float64], ys: npt.NDArray[np.float64]) -> tuple[float, float, float]:
+    """Constant background that turns into a straight line: (first x above, background, slope)."""
+    steps = np.unique(xs)
+    if steps.size < 4:
+        raise ValueError("at least 4 different values are needed")
+    best = (np.inf, float(steps[0]), 0.0, 0.0)
+    for kink in np.linspace(steps[0], steps[-3], 400, endpoint=False):
+        model = np.column_stack([np.maximum(0.0, xs - kink), np.ones_like(xs)])
+        coef = np.linalg.lstsq(model, ys, rcond=None)[0]
+        rest = float(np.sum((ys - model @ coef) ** 2))
+        if rest < best[0]:
+            best = (rest, float(kink), float(coef[0]), float(coef[1]))
+    _rest, kink, slope, background = best
+    if kink <= steps[0]:  # no value below the threshold
+        return float(steps[0]), 0.0, slope
+    return float(steps[steps > kink][0]), background, slope
+
+
+def fit_threshold(
+    x: npt.ArrayLike, y: npt.ArrayLike, x_range: tuple[float, float] | None = None
+) -> tuple[TrendFit, tuple[float, float], float]:
+    """Threshold of a laser from its output power (linear unit) over the pump.
+
+    A constant background that turns into a straight line at x_k is fitted to all points (least
+    squares over a grid of x_k). Without ``x_range`` the points above x_k are used for the straight
+    line of the laser. The threshold is where this line meets the background (light below the
+    threshold, e.g. ASE); without values below the threshold the background is zero.
+
+    Returns:
+        The linear fit (its threshold refers to the background), the first and last x used, and
+        the background.
+
+    Raises:
+        ValueError: If there are too few points or the power does not rise.
+    """
+    xa, ya = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    ok = np.isfinite(xa) & np.isfinite(ya)
+    xs, ys = xa[ok], ya[ok]
+    try:
+        first, background, slope = _kink(xs, ys)
+    except ValueError:
+        if x_range is None:
+            raise
+        first, background, slope = 0.0, 0.0, 0.0
+    if x_range is None:
+        if slope <= 0:
+            raise ValueError("the power does not rise")
+        x_range = (first, float(xs.max()))
+    lo, hi = min(x_range), max(x_range)
+    m = (xs >= lo) & (xs <= hi)
+    if np.unique(xs[m]).size < 3:
+        raise ValueError("fewer than 3 different values above the threshold")
+    fit = fit_trend(xs, ys - background, "linear", (lo, hi))
+    fit.intercept += background
+    if fit.slope <= 0:
+        raise ValueError("the power does not rise")
+    return fit, (float(xs[m].min()), float(xs[m].max())), background

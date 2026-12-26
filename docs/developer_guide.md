@@ -129,7 +129,8 @@ exports. If it needs a new calculation, do it in `_evaluate` and store the resul
 
 ### An analysis view
 
-Subclass `AnalysisPage` (`apps/analyze/base.py`) and add it to `AnalysisTab.pages`:
+Subclass `AnalysisPage` (`apps/analyze/base.py`) and add it to a
+group in `AnalysisTab.groups` (`AnalysisTab.pages` is the flat list in the same order):
 
 - `title` - tab title (also the key for context help),
 - `refresh()` - recalculate and redraw from `self.ctx` (selection, files, parameters); called only
@@ -138,6 +139,18 @@ Subclass `AnalysisPage` (`apps/analyze/base.py`) and add it to `AnalysisTab.page
 - `plot_widgets()` - plots for the figure export,
 - `explain_method`, `explain_formula`, `explain_doc` or `explain_view()` - for
   "How was this calculated?".
+
+A view made of **tiles** subclasses `PanelPage` (`apps/analyze/panels.py`): `build_panels()` takes the
+tiles with key, title, widget, place and visibility and adds the *Tiles* menu, *Reset layout* and the
+stored arrangement. Calculations go into modules without Qt (`series.py`, `plot_spec.py`).
+
+Every plot needs a section in `docs/plots.md` and `add_plot_help(plot, "<heading>")`
+(`gui_common/plot_help.py`); tables with an own section are named in `extra_topics`.
+
+### A panel of the main window
+
+Add it in `MainWindow` with `self.docks.add(...)` and name it in `TAB_PANELS` for the tabs where it is
+visible at first. The set of every tab is stored in `tab_panels.json`.
 
 ### A measurement mode
 

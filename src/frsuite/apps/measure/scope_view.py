@@ -41,6 +41,7 @@ from frsuite.core.model import (
     SweepRecord,
 )
 from frsuite.gui_common.instrument_manager import InstrumentManager
+from frsuite.gui_common.plot_help import add_plot_help
 from frsuite.gui_common.plots import make_plot, pen
 from frsuite.gui_common.tooltips import set_tip
 from frsuite.instruments.procedures import SCOPE_CHANNELS, read_scope, scope_table
@@ -126,6 +127,7 @@ class ScopeView(QWidget):
         bar.addWidget(self.info)
 
         self.plot = make_plot("Time [s]", "Voltage [V]")
+        add_plot_help(self.plot, "Scope panel")
         self.plot.addLegend(offset=(5, 5))
         self.curves = {
             ch: self.plot.plot([], [], pen=pen(i), name=ch) for i, ch in enumerate(SCOPE_CHANNELS)
