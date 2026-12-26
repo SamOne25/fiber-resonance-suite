@@ -9,7 +9,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from tests.test_freqscan_dt import SETUP, scan_file  # noqa: F401 - fixture
 
 from frsuite.analysis.freqscan_dt import (
     DtSettings,
@@ -29,6 +28,7 @@ from frsuite.io.saved_analysis import (
     load_analysis,
     save_analysis,
 )
+from test_freqscan_dt import SETUP, scan_file  # noqa: F401 - fixture
 
 
 # ------------------------------------------------------------------ file
