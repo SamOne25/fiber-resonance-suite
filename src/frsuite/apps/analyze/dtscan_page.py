@@ -1243,7 +1243,8 @@ class DtScanPage(PanelPage):
         s = self.scan
         if s is not None and self._x_is_f():
             if s.x_is_dt and s.f_ref_hz and s.f0_hz:
-                return np.asarray(dt, dtype=float) * 1e-9 * s.f_ref_hz * s.f0_hz + s.f_ref_hz
+                dt_s = np.asarray(dt, dtype=float) * 1e-9
+                return np.asarray(dt_s * s.f_ref_hz * s.f0_hz + s.f_ref_hz)
             return s.f_hz
         if s is not None and s.x_is_dt and self.axis.currentIndex() == 1:
             return path_length_m(dt, self.setup.n_g.value())

@@ -305,7 +305,7 @@ def band_peaks(
     """
     if lam.size < 3:
         return []
-    valid = np.isfinite(z).any(axis=1)
+    valid = np.asarray(np.isfinite(z).any(axis=1))
     spectra = np.stack([np.broadcast_to(lam, z.shape), z], axis=2)
     nominal = detect_bands(spectra, valid, half_nm)
     out = [

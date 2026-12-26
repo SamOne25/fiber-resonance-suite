@@ -219,7 +219,7 @@ def _scaled(spec: PlotSpec, y: FloatArray, number: int) -> FloatArray:
             out = out - 10 * math.log10(top)
     elif spec.normalize and top != 0:
         out = out / top
-    return out + spec.offset * number
+    return np.asarray(out + spec.offset * number, dtype=float)
 
 
 def build_curves(
